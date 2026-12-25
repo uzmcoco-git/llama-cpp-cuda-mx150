@@ -1,0 +1,18 @@
+# Model weights and large downloaded binaries
+*.gguf
+*.tgz
+*.tar.gz
+*.zip
+*.so
+*.so.*
+llama.cpp-cuda*/
+# Local data, credentials and editor files
+.env
+.env.*
+*.log
+*.bak
+*.new
+*.preopt
+__pycache__/
+.vscode/
+.DS_Store

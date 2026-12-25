@@ -1,0 +1,49 @@
+[Unit]
+# Yerel yapay zeka sunucusu
+Description=Qwen3.5-4B CUDA AI Server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+
+# CUDA 12.8 çalışma kütüphaneleri
+Environment="LD_LIBRARY_PATH=/opt/llama.cpp-cuda"
+
+# Qwen3.5 4B, Q4_K_M; API model adı qwen3.5-4b
+# GPU: MX150 üzerinde 15 katman
+# CPU: 4 üretim thread'i, 8 prompt işleme thread'i
+# Context: 32.768 token
+# Batch: 512 mantıksal, 256 fiziksel çalışma grubu
+# Parallel: Tek eşzamanlı model oturumu
+# Vision: Kapalı, VRAM tasarrufu
+# Flash Attention: Açık; KV cache Q8, GPU offload açık
+# API: Yalnızca localhost, port 8080
+# Jinja: Modelin sohbet şablonu ve araç çağrıları
+# Reasoning: Kapalı
+ExecStart=/opt/llama.cpp-cuda/llama-server \
+    -hf unsloth/Qwen3.5-4B-GGUF:Q4_K_M \
+    --alias qwen3.5-4b \
+    --device CUDA0 \
+    -ngl 15 \
+    -t 4 -tb 8 \
+    -c 32768 \
+    -b 512 -ub 256 \
+    -np 1 \
+    --no-mmproj \
+    --flash-attn on \
+    -ctk q8_0 -ctv q8_0 \
+    --host 127.0.0.1 --port 8080 \
+    --jinja \
+    --reasoning off
+
+# Hata durumunda 10 saniye sonra yeniden başlat
+Restart=on-failure
+RestartSec=10
+
+# Diğer masaüstü işlemlerine CPU önceliği bırak
+Nice=5
+
+[Install]
+# Kullanıcı oturumu başladığında otomatik çalıştır
+WantedBy=default.target
