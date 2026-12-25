@@ -63,10 +63,16 @@ uninstall() {
         esac
         system_paths+=("$d")
     done
-    for d in "$UNITDIR/$UNIT" "$UNITDIR/$UNIT.d" \
-             "$HOME/.local/bin/llama-cuda-update" "$backup_dir" \
+    for d in "$UNITDIR/$UNIT" \
+             "$HOME/.local/bin/llama-cuda-update" \
              "$cache/$model" "$cache/.locks/$model"; do
         [[ -e "$d" || -L "$d" ]] || continue
+        user_paths+=("$d")
+    done
+    # Remove only timestamped backups created by this installer.
+    for d in "$backup_dir"/llama-cuda-update.* "$backup_dir"/llama-server.service.*; do
+        [[ -f "$d" || -L "$d" ]] || continue
+        [[ "${d##*/}" =~ ^(llama-cuda-update|llama-server\.service)\.[0-9]{8}-[0-9]{6}$ ]] || continue
         user_paths+=("$d")
     done
     d="$UNITDIR/default.target.wants/$UNIT"
@@ -121,9 +127,15 @@ if not isinstance(s,list) or not s or any(x.get("is_processing",True) for x in s
         rm -rf -- "${user_paths[@]}"
     fi
     systemctl --user daemon-reload
-    for d in "${system_paths[@]}" "${user_paths[@]}"; do
-        [[ ! -e "$d" && ! -L "$d" ]] || { echo "Silinemedi: $d" >&2; return 1; }
-    done
+    if (( ${#system_paths[@]} + ${#user_paths[@]} )); then
+        for d in "${system_paths[@]}" "${user_paths[@]}"; do
+            [[ ! -e "$d" && ! -L "$d" ]] || { echo "Silinemedi: $d" >&2; return 1; }
+        done
+    fi
+    rmdir "$backup_dir" 2>/dev/null || true
+    if [[ -d "$UNITDIR/$UNIT.d" ]]; then
+        echo "Özel servis ayarları korundu: $UNITDIR/$UNIT.d"
+    fi
     echo 'llama.cpp CUDA kurulumu, model önbelleği ve paket yedekleri kaldırıldı.'
     echo 'Kurulum arşivi ve çıkarılan paket klasörü elle silinebilir.'
 }
@@ -281,11 +293,17 @@ fi
 restore_unit() {
     if [[ -n "$UNITBACKUP" ]]; then
         echo 'Önceki servis dosyası geri yükleniyor.' >&2
+        systemctl --user stop "$UNIT" || true
         cp -a "$UNITBACKUP" "$UNITDIR/$UNIT"
         systemctl --user daemon-reload
         if (( ACTIVE )); then
             systemctl --user restart "$UNIT" || true
         fi
+    else
+        echo 'İlk kurulum geri alınıyor.' >&2
+        systemctl --user disable --now "$UNIT" >/dev/null 2>&1 || true
+        rm -f -- "$UNITDIR/$UNIT"
+        systemctl --user daemon-reload || true
     fi
 }
 if ! systemctl --user daemon-reload || ! systemctl --user enable "$UNIT"; then
@@ -308,7 +326,7 @@ for i in $(seq 1 60); do
     fi
     sleep 5
 done
-if (( ACTIVE && CHANGED )); then
+if (( CHANGED )); then
     restore_unit
 fi
 echo 'Servis bu sürede hazır olmadı. İlk kurulumda model indiriliyor olabilir.' >&2

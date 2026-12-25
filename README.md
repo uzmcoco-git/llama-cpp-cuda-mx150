@@ -126,7 +126,7 @@ The model service is enabled at user login. Enable lingering only if you want th
 llama-cuda-update --uninstall
 ~~~
 
-Removes the installed binaries, service and startup configuration, updater, known build backups and default Qwen3.5-4B model cache, after explicit confirmation. Other model caches, drivers and applications are preserved. An application using the same model cache may need to download the model again. Custom cache locations, the downloaded repo and installation archive are not removed automatically.
+Removes the installed binaries, service and startup configuration, updater, package timestamped backups and default Qwen3.5-4B model cache, after explicit confirmation. Other files in the backup directory and custom service drop-ins are preserved. Other model caches, drivers and applications are preserved. An application using the same model cache may need to download the model again. Custom cache locations, the downloaded repo and installation archive are not removed automatically.
 
 ## Validation
 

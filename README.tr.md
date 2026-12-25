@@ -28,6 +28,7 @@ Bu paket yalnızca llama.cpp CUDA sunucusunu, kullanıcı servisini ve güncelle
 Repo klasöründe, Fedora terminalinde:
 
 ```bash
+chmod +x install.sh llama-cuda-update.sh
 ./install.sh --check
 ./install.sh --install
 ```
@@ -42,7 +43,7 @@ Mevcut bir çalışan CUDA kurulumunda ikili dosyalar korunur. Servis dosyası f
 # llama-cuda-update --uninstall
 ```
 
-Sadece kaldırma için kullan. Silinecek yolları gösterir, `[e/H]` ile açık onay ister. Varsayılan Hayır. Onaylanırsa yalnızca bu paketin kullanıcı servisini durdurur ve otomatik başlatmayı kapatır, `/opt/llama.cpp-cuda` ile zaman damgalı eski/başarısız derlemelerini, güncelleme komutunu, servis ayarları ve paket yedeklerini, varsayılan Hugging Face Qwen3.5-4B-GGUF model önbelleğini siler. Aynı modeli başka bir uygulama kullanıyorsa yeniden indirmek gerekebilir. Başka modellerin önbelleği, NVIDIA sürücüsü, diğer uygulamalar ve ilgisiz dosyalar korunur. Model meşgulse veya servis kimliği doğrulanamazsa kaldırma işlemi durur. Özel model önbelleği konumları kullanıldıysa bunlar ayrıca kontrol edilmelidir. İndirilen kurulum arşivi ve açılmış kaynak klasörü otomatik silinmez.
+Sadece kaldırma için kullan. Silinecek yolları gösterir, `[e/H]` ile açık onay ister. Varsayılan Hayır. Onaylanırsa yalnızca bu paketin kullanıcı servisini durdurur ve otomatik başlatmayı kapatır, `/opt/llama.cpp-cuda` ile zaman damgalı eski/başarısız derlemelerini, güncelleme komutunu, bu paketin oluşturduğu zaman damgalı yedekleri ve varsayılan Hugging Face Qwen3.5-4B-GGUF model önbelleğini siler. Yedek klasöründeki diğer dosyalar ve `llama-server.service.d` altındaki özel ayarlar korunur. Aynı modeli başka bir uygulama kullanıyorsa yeniden indirmek gerekebilir. Başka modellerin önbelleği, NVIDIA sürücüsü ve diğer uygulamalar korunur. Model meşgulse veya servis kimliği doğrulanamazsa kaldırma işlemi durur. Özel model önbelleği konumları kullanıldıysa bunlar ayrıca kontrol edilmelidir. İndirilen kurulum arşivi ve açılmış kaynak klasörü otomatik silinmez.
 
 ## Güncelleme ve test
 
