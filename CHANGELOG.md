@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased — manager v0.1.0 candidate
+## Unreleased — manager v0.3.0 candidate
+
+- Simplify and group the MX150 manager help by installation, service, models, parameters/configuration, maintenance/diagnostics and options.
+- Remove the duplicate manager `--apply` command. Use `--update`; no compatibility alias is accepted. The separate legacy updater's internal interface remains unchanged.
+- Keep the one-command-per-invocation rule and all other manager behavior, including automatic benchmark comparison.
+- Add three CLI regression tests (33 total) for grouped help, rejected redundant commands and command exclusivity.
+
+## v0.1.0 — 2026-12-25
 
 - Add `llama-mx150-manager`, preserving initial MX150 CUDA 12.8 defaults and legacy commands.
 - Separate service start/stop from login enable/disable; view status, version and journal.

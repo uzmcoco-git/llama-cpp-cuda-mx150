@@ -10,10 +10,13 @@ python3 tests/test-regressions.py
 python3 tests/test-self-update.py
 python3 -m unittest discover -s tests -p 'test_mx150_manager.py' -v
 python3 -m py_compile llama-mx150-manager
+python3 llama-mx150-manager --help
+python3 llama-mx150-manager --version
 python3 llama-mx150-manager --install --dry-run
+python3 llama-mx150-manager --update --dry-run
 ```
 
-The legacy tests and manager suite use temporary files and simulated service operations. Hardware inference is not tested by CI.
+The legacy tests and manager suite use temporary files and simulated service operations. New subprocess tests check the grouped help, removed command aliases, and the one-command-per-invocation rule. Hardware inference is not tested by CI.
 
 ## Hardware acceptance / Donanım doğrulaması
 

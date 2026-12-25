@@ -29,3 +29,12 @@ Türkçe: Donanım ölçümleri gerçek ASUS X510 sistemine aittir. Otomatik tes
 - No actual MX150 is available in this development environment. Real model inference, service lifecycle, self-update from public repository, and rollback on the MX150 are pending. The historical hardware timings above belong to the original tested setup, not this candidate.
 
 Türkçe: Yeni yönetici 30 otomatik testten ve eski üç test dosyasından başarıyla geçti. Gerçek MX150 üzerinde yeni yönetici henüz denenmedi.
+
+## MX150 manager v0.3.0 candidate — 2026-12-25
+
+- 33 isolated manager tests and all three original mock test scripts passed.
+- New subprocess CLI tests cover grouped help and concise usage; rejection of `--apply`, `--compare`, `--list-models`, `--set-context`, `--idle-timeout` and `--disk-usage`; and one-command-per-invocation validation across help groups. Only `--apply` previously existed as a manager alias.
+- Bash syntax, Python compilation, CLI version and dry-run checks passed.
+- Existing legacy helper files and systemd service template are unchanged. No real service operations or GPU inference were performed; physical MX150 testing remains pending.
+
+Türkçe: 33 yönetici testi ve üç eski simülasyon test dosyası başarılı. Gruplanmış yardım ve kaldırılan seçenekler doğrulandı. Gerçek MX150 donanımı ve servis işlemleri henüz test edilmedi.
