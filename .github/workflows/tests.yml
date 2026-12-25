@@ -1,0 +1,22 @@
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check shell syntax
+        run: |
+          bash -n install.sh
+          bash -n llama-cuda-update.sh
+      - name: Run isolated tests
+        run: |
+          python3 tests/test-uninstall.py
+          python3 tests/test-regressions.py
+          python3 tests/test-self-update.py
