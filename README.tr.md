@@ -43,7 +43,7 @@ Mevcut bir çalışan CUDA kurulumunda ikili dosyalar korunur. Servis dosyası f
 # llama-cuda-update --uninstall
 ```
 
-Sadece kaldırma için kullan. Silinecek yolları gösterir, `[e/H]` ile açık onay ister. Varsayılan Hayır. Onaylanırsa yalnızca bu paketin kullanıcı servisini durdurur ve otomatik başlatmayı kapatır, `/opt/llama.cpp-cuda` ile zaman damgalı eski/başarısız derlemelerini, güncelleme komutunu, bu paketin oluşturduğu zaman damgalı yedekleri ve varsayılan Hugging Face Qwen3.5-4B-GGUF model önbelleğini siler. Yedek klasöründeki diğer dosyalar ve `llama-server.service.d` altındaki özel ayarlar korunur. Aynı modeli başka bir uygulama kullanıyorsa yeniden indirmek gerekebilir. Başka modellerin önbelleği, NVIDIA sürücüsü ve diğer uygulamalar korunur. Model meşgulse veya servis kimliği doğrulanamazsa kaldırma işlemi durur. Özel model önbelleği konumları kullanıldıysa bunlar ayrıca kontrol edilmelidir. İndirilen kurulum arşivi ve açılmış kaynak klasörü otomatik silinmez.
+Sadece kaldırma için kullan. Silinecek yolları gösterir, `Proceed with full removal? [y/N]:` istemiyle onay ister. Varsayılan Hayır. Reddetme çıktısı `Removal cancelled. No files were deleted.` şeklindedir. Başka bir servis dosyasını değiştirme isteminde de `[y/N]` kullanılır. Eski `e`, `E`, `evet` ve `EVET` onay yanıtları kabul edilmeye devam eder. Onaylanırsa yalnızca bu paketin kullanıcı servisini durdurur ve otomatik başlatmayı kapatır, `/opt/llama.cpp-cuda` ile zaman damgalı eski/başarısız derlemelerini, güncelleme komutunu, bu paketin oluşturduğu zaman damgalı yedekleri ve varsayılan Hugging Face Qwen3.5-4B-GGUF model önbelleğini siler. Yedek klasöründeki diğer dosyalar ve `llama-server.service.d` altındaki özel ayarlar korunur. Aynı modeli başka bir uygulama kullanıyorsa yeniden indirmek gerekebilir. Başka modellerin önbelleği, NVIDIA sürücüsü ve diğer uygulamalar korunur. Model meşgulse veya servis kimliği doğrulanamazsa kaldırma işlemi durur. Özel model önbelleği konumları kullanıldıysa bunlar ayrıca kontrol edilmelidir. İndirilen kurulum arşivi ve açılmış kaynak klasörü otomatik silinmez.
 
 ## Güncelleme ve test
 
@@ -52,15 +52,19 @@ Sadece kaldırma için kullan. Silinecek yolları gösterir, `[e/H]` ile açık 
 ~/.local/bin/llama-cuda-update --check
 ~/.local/bin/llama-cuda-update --apply
 ~/.local/bin/llama-cuda-update --test
+~/.local/bin/llama-cuda-update --self-update
 ```
 
 - `--check`: Yalnızca yeni uyumlu sürüm var mı kontrol eder. Varsayılan komuttur.
 - `--apply`: Resmi numaralı b... yayınları (GitHub'da pre-release olarak işaretlenebilir) arasından CUDA 12.8 x64 ve aynı sürüm runtime paketi olan en yeni yayını seçer. Yeni ikilileri ayrı dizinde doğrular, model boşta ise kısa süreli yalnızca llama-server'ı yeniden başlatır. Sağlık/yanıt başarısız olursa önceki sürüme geri döner.
 - `--test`: Çalışan sunucu üzerinde 4096 giriş ve 64 çıkış tokenı, temperature 0 ve prompt cache kapalı olarak ölçüm yapar. Prompt/üretim hızı, süreler ve test sonrası VRAM/sıcaklığı gösterir. Eski b13683 referansına göre yüzde farkını verir (servis ayarları aynı kaldığında anlamlıdır).
+- `--self-update`: Yalnızca `~/.local/bin/llama-cuda-update` dosyasını bu deponun `main` dalındaki sürümden yeniler. GitHub Contents API metadata’sını ve Git blob SHA’sını doğrular, `bash -n` çalıştırır ve dosyayı atomik olarak değiştirir. İndirilen kodu çalıştırmaz; CUDA, model veya servise dokunmaz. Başarısız olursa yüklü dosya korunur.
 - `--uninstall`: Onaylı tam kaldırma (yukarıdaki bölüm).
 - `--help`: Detaylı açıklamalar ve örnekler.
 
-Yeni sürüm başarılıysa eski sürüm yedekleri için `Silinsin mi? [e/H]` sorulur. Varsayılan Hayır. Yalnızca açık onay ile belirtilen yedek silinir.
+Komut satırı mesajları ve performans raporu İngilizcedir. Rapor etiketleri `Prompt speed`, `Generation speed`, `GPU temperature`, `VRAM used` ve `VRAM free` biçimindedir.
+
+Yeni sürüm başarılıysa eski sürüm yedeği için `Remove this backup? [y/N]:` sorulur. Varsayılan Hayır. Yalnızca açık onay ile belirtilen yedek silinir.
 
 ## Test edilen servis ayarları
 

@@ -10,7 +10,7 @@ Older Pascal GPUs cannot be targeted by CUDA 13 Toolkit builds. The official lla
 
 The project downloads official release assets, not modified binaries. It provides an installer, systemd user service, updater, repeatable benchmark, and confirmation-based uninstaller. No third-party AI agent or Node.js is required.
 
-> Independent community setup, not an official llama.cpp or NVIDIA project. Script output and service comments are currently in Turkish. Results are from one laptop, not a universal performance guarantee.
+> Independent community setup, not an official llama.cpp or NVIDIA project. Command-line output is in English; comments in the systemd service file are in Turkish. Results are from one laptop, not a universal performance guarantee.
 
 ## Requirements
 
@@ -50,6 +50,7 @@ If the command is not on your PATH, use ~/.local/bin/llama-cuda-update.
 | --check | Find the newest official release with matched Linux x64 CUDA 12.8 executable and runtime archives. |
 | --apply | Stage the new build, check dependencies and GPU recognition, restart the idle model service, verify a real response, and roll back on failure. |
 | --test | Benchmark 4,096 input and 64 generated tokens with prompt caching disabled; report rates, durations, reference difference and formatted GPU status. |
+| --self-update | Safely update only `~/.local/bin/llama-cuda-update` from this repository's `main` branch. Verify GitHub Contents metadata and Git blob SHA, run `bash -n`, then atomically replace the installed file. |
 | --uninstall | List package files and require confirmation before removing them and the default Qwen3.5-4B cache. |
 | --help | Display usage information. |
 
@@ -88,11 +89,11 @@ CUDA processed the 4,096-token prompt about **2.15× faster** than Vulkan. In a 
 Example formatted GPU status after a test:
 
 ~~~text
-GPU modeli         : NVIDIA GeForce MX150
-GPU sıcaklığı      : 83 °C
-Kullanılan VRAM    : 1918 MiB
-Boş VRAM           : 77 MiB
-GPU kullanımı      : 56%
+GPU model           : NVIDIA GeForce MX150
+GPU temperature     : 83 °C
+VRAM used           : 1918 MiB
+VRAM free           : 77 MiB
+GPU utilization     : 56%
 ~~~
 
 The GPU reached 86 °C during repeated testing. Allow the laptop to cool between long tests. Attempts to offload 17 layers with a 32K context ran out of VRAM; 16 layers with a smaller microbatch left little free memory. The default 15-layer configuration is the tested balance.
@@ -128,6 +129,10 @@ llama-cuda-update --uninstall
 
 Removes the installed binaries, service and startup configuration, updater, package timestamped backups and default Qwen3.5-4B model cache, after explicit confirmation. Other files in the backup directory and custom service drop-ins are preserved. Other model caches, drivers and applications are preserved. An application using the same model cache may need to download the model again. Custom cache locations, the downloaded repo and installation archive are not removed automatically.
 
+The confirmation prompt is `Proceed with full removal? [y/N]:`; the default is No. Declining prints `Removal cancelled. No files were deleted.` The installer uses the same English prompt and default when replacing a different service file. The previous `e`, `E`, `evet`, and `EVET` confirmation answers remain accepted.
+
+Run `llama-cuda-update --self-update` to refresh only the installed updater. It does not run the downloaded script, use sudo, or change CUDA, the model, or the service. A missing or invalid API response, SHA mismatch, or failed `bash -n` check leaves the installed updater unchanged. No persistent backup is created.
+
 ## Validation
 
 Run these checks without an NVIDIA GPU:
@@ -136,9 +141,11 @@ Run these checks without an NVIDIA GPU:
 bash -n install.sh
 bash -n llama-cuda-update.sh
 python3 tests/test-uninstall.py
+python3 tests/test-regressions.py
+python3 tests/test-self-update.py
 ~~~
 
-The mock tests use temporary files and a fake systemd/sudo environment. They cover cancellation, foreign services, busy inference, successful deletion and repeated removal. They do not change the host system. A real CUDA GPU is required to validate inference performance.
+The mock tests use temporary files and fake systemd/download commands. They cover cancellation, foreign services, busy inference, successful and repeated removal, unchanged service rollback, rejection of missing or invalid archive digests before downloads, and updater self-update success and failure cases. They do not change the host system. A real CUDA GPU is required to validate inference performance.
 
 ## Upstream projects
 

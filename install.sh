@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ASUS X510 / MX150 — CUDA 12.8 kurulumu
+# ASUS X510 / MX150 — CUDA 12.8 installer
 set -euo pipefail
 DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=/opt/llama.cpp-cuda
@@ -11,9 +11,9 @@ MODE=${1:---check}
 
 # Both install and uninstall share the updater lock.
 lock_installation() {
-    command -v flock >/dev/null || { echo 'flock gerekli.' >&2; exit 1; }
+    command -v flock >/dev/null || { echo 'Required command not found: flock' >&2; exit 1; }
     exec 9>"${XDG_RUNTIME_DIR:-/tmp}/llama-cuda-update-$UID.lock"
-    flock -n 9 || { echo 'Başka bir kurulum veya güncelleme çalışıyor.' >&2; exit 1; }
+    flock -n 9 || { echo 'Another install or update is already running.' >&2; exit 1; }
 }
 
 uninstall() {
@@ -24,28 +24,28 @@ uninstall() {
     local model="models--unsloth--Qwen3.5-4B-GGUF"
 
     for cmd in systemctl sudo flock curl python3; do
-        command -v "$cmd" >/dev/null || { echo "Eksik komut: $cmd" >&2; return 1; }
+        command -v "$cmd" >/dev/null || { echo "Required command not found: $cmd" >&2; return 1; }
     done
     lock_installation
     # Never remove a different installation using the same service name.
     state=$(systemctl --user show "$UNIT" -p LoadState --value) || {
-        [[ "$state" == not-found ]] || { echo 'Kullanıcı servis yöneticisine erişilemedi.' >&2; return 1; }
+        [[ "$state" == not-found ]] || { echo 'Could not access the user service manager.' >&2; return 1; }
     }
     case "$state" in
         loaded)
             fragment=$(systemctl --user show "$UNIT" -p FragmentPath --value)
             effective=$(systemctl --user show "$UNIT" -p ExecStart --value)
             if [[ "$fragment" != "$UNITDIR/$UNIT" || "$effective" != *"$ROOT/llama-server"* ]]; then
-                echo 'Bu isimde başka bir servis mevcut; kaldırma yapılmadı.' >&2
+                echo 'A different service with this name exists; nothing was removed.' >&2
                 return 1
             fi
             ;;
         not-found) ;;
-        *) echo "Servis durumu doğrulanamadı: $state" >&2; return 1 ;;
+        *) echo "Could not verify service state: $state" >&2; return 1 ;;
     esac
     if [[ -e "$UNITDIR/$UNIT" || -L "$UNITDIR/$UNIT" ]]; then
         if ! grep -Fq "$ROOT/llama-server" "$UNITDIR/$UNIT"; then
-            echo 'Servis dosyası bu pakete ait değil; kaldırma yapılmadı.' >&2
+            echo 'The service file does not belong to this package; nothing was removed.' >&2
             return 1
         fi
     fi
@@ -86,19 +86,19 @@ uninstall() {
         done
     fi
 
-    echo '========== TAM KALDIRMA =========='
-    echo 'Sunucu durdurulacak, otomatik başlatma kapatılacak.'
-    echo 'Silinecek paket dosyaları ve model önbelleği:'
+    echo '========== FULL REMOVAL =========='
+    echo 'The server will be stopped and automatic startup disabled.'
+    echo 'Package files and model cache to remove:'
     if (( ${#system_paths[@]} + ${#user_paths[@]} )); then
         printf '  %s\n' "${system_paths[@]}" "${user_paths[@]}"
     else
-        echo '  (Dosya bulunamadı.)'
+        echo '  (No files found.)'
     fi
-    echo 'Modeli başka bir uygulama da kullanıyorsa yeniden indirmesi gerekebilir.'
-    echo 'NVIDIA sürücüsü, diğer modeller, başka uygulamalar ve kullanıcı ayarları korunur.'
-    if ! read -r -p 'Tam kaldırma yapılsın mı? [e/H]: ' answer ||
-        [[ ! "$answer" =~ ^(e|E|evet|EVET|y|Y|yes)$ ]]; then
-        echo 'Kaldırma iptal edildi. Hiçbir dosya silinmedi.'
+    echo 'Another application using this model may need to download it again.'
+    echo 'The NVIDIA driver, other models, applications, and user settings will be preserved.'
+    if ! read -r -p 'Proceed with full removal? [y/N]: ' answer ||
+        [[ ! "$answer" =~ ^(e|E|evet|EVET|y|Y|yes|YES)$ ]]; then
+        echo 'Removal cancelled. No files were deleted.'
         return 0
     fi
     # Refuse to interrupt a confirmed active inference; require idle slots.
@@ -107,7 +107,7 @@ uninstall() {
 import json,sys
 s=json.load(sys.stdin)
 if not isinstance(s,list) or not s or any(x.get("is_processing",True) for x in s):
-    sys.exit("Model meşgul veya durum doğrulanamadı; kaldırma yapılmadı.")
+    sys.exit("Model is busy or its state could not be verified; removal aborted.")
 '
     fi
     if (( ${#system_paths[@]} )); then sudo -v; fi
@@ -116,7 +116,7 @@ if not isinstance(s,list) or not s or any(x.get("is_processing",True) for x in s
         local active
         active=$(systemctl --user show "$UNIT" -p ActiveState --value)
         [[ "$active" == inactive || "$active" == failed ]] || {
-            echo 'Servis durdurulamadı; dosyalar silinmedi.' >&2; return 1;
+            echo 'Could not stop the service; no files were deleted.' >&2; return 1;
         }
         systemctl --user reset-failed "$UNIT" 2>/dev/null || true
     fi
@@ -129,72 +129,72 @@ if not isinstance(s,list) or not s or any(x.get("is_processing",True) for x in s
     systemctl --user daemon-reload
     if (( ${#system_paths[@]} + ${#user_paths[@]} )); then
         for d in "${system_paths[@]}" "${user_paths[@]}"; do
-            [[ ! -e "$d" && ! -L "$d" ]] || { echo "Silinemedi: $d" >&2; return 1; }
+            [[ ! -e "$d" && ! -L "$d" ]] || { echo "Could not remove: $d" >&2; return 1; }
         done
     fi
     rmdir "$backup_dir" 2>/dev/null || true
     if [[ -d "$UNITDIR/$UNIT.d" ]]; then
-        echo "Özel servis ayarları korundu: $UNITDIR/$UNIT.d"
+        echo "Preserved custom service settings: $UNITDIR/$UNIT.d"
     fi
-    echo 'llama.cpp CUDA kurulumu, model önbelleği ve paket yedekleri kaldırıldı.'
-    echo 'Kurulum arşivi ve çıkarılan paket klasörü elle silinebilir.'
+    echo 'llama.cpp CUDA installation, model cache, and package backups removed.'
+    echo 'The installer archive and extracted project directory can be removed manually.'
 }
 
 case "$MODE" in
  --help|-h)
     cat <<'HELP'
-Kullanım: ./install.sh [--check|--install|--uninstall|--help]
-  --check    Gerekli komutları, MX150'yi ve mevcut kurulumu kontrol eder.
-             Dosya yazmaz veya servis başlatmaz.
-  --install  Eksik CUDA paketini resmi b13710 yayınından indirir,
-             doğrular; servis ve güncelleme komutunu kurar.
-             Mevcut çalışan CUDA paketini değiştirmez.
-             Farklı bir servis dosyasını değiştirmeden önce onay sorar.
-  --uninstall Tam kaldırma: servis, CUDA paketleri, güncelleme aracı,
-              paket yedekleri ve Qwen3.5-4B model önbelleği.
-              Önce silinecek dosyaları gösterir, açık onay ister.
-Varsayılan: --check
-NVIDIA sürücüsünü ve mevcut modeli değiştirmez.
+Usage: ./install.sh [--check|--install|--uninstall|--help]
+  --check     Check required commands, the MX150, and the current installation.
+              Does not write files or start the service.
+  --install   Download and verify the missing CUDA package from official
+              release b13710; install the service and update command.
+              Keeps an existing working CUDA package unchanged.
+              Asks before replacing a different service file.
+  --uninstall Full removal of the service, CUDA packages, update command,
+              package backups, and Qwen3.5-4B model cache.
+              Lists files first and requires explicit confirmation.
+Default: --check
+Does not change the NVIDIA driver or existing model.
 HELP
     exit 0 ;;
  --check|--install|--uninstall) ;;
- *) echo 'Geçersiz seçenek. ./install.sh --help' >&2; exit 2 ;;
+ *) echo 'Invalid option. Run ./install.sh --help.' >&2; exit 2 ;;
 esac
-[[ $# -le 1 && $EUID -ne 0 ]] || { echo 'Normal kullanıcıyla çalıştır.' >&2; exit 2; }
-[[ $(uname -m) == x86_64 ]] || { echo 'Bu paket Linux x86_64 içindir.' >&2; exit 1; }
+[[ $# -le 1 && $EUID -ne 0 ]] || { echo 'Run this command as a regular user, not root.' >&2; exit 2; }
+[[ $(uname -m) == x86_64 ]] || { echo 'This package requires Linux x86_64.' >&2; exit 1; }
 if [[ "$MODE" == --uninstall ]]; then
     uninstall
     exit $?
 fi
 for cmd in curl python3 tar sha256sum systemctl nvidia-smi ldd sudo install flock; do
-    command -v "$cmd" >/dev/null || { echo "Eksik komut: $cmd" >&2; exit 1; }
+    command -v "$cmd" >/dev/null || { echo "Required command not found: $cmd" >&2; exit 1; }
 done
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
-nvidia-smi --query-gpu=name --format=csv,noheader | grep -q 'MX150' || { echo 'MX150 bulunamadı; bu donanım için test edilmedi.' >&2; exit 1; }
-echo "CUDA hedefi: $ROOT"
-echo "İlk kurulum için test edilmiş paket: $TAG"
+nvidia-smi --query-gpu=name --format=csv,noheader | grep -q 'MX150' || { echo 'MX150 not found; this hardware has not been tested.' >&2; exit 1; }
+echo "CUDA target: $ROOT"
+echo "Verified first-install package: $TAG"
 if [[ -x "$ROOT/llama-server" ]]; then
-    echo 'Mevcut CUDA kurulumu bulundu; korunacak.'
+    echo 'Existing CUDA installation found; it will be preserved.'
     LD_LIBRARY_PATH="$ROOT" "$ROOT/llama-server" --version
 else
-    [[ ! -e "$ROOT" ]] || { echo "Hedef dizin var fakat kurulum eksik: $ROOT" >&2; exit 1; }
-    echo 'CUDA kurulumu yok; --install ile resmi paket indirilecek.'
+    [[ ! -e "$ROOT" ]] || { echo "Target directory exists but the installation is incomplete: $ROOT" >&2; exit 1; }
+    echo 'No CUDA installation found; --install will download the official package.'
 fi
 if [[ "$MODE" == --check ]]; then exit 0; fi
 lock_installation
 
 # Refuse to overwrite active drop-ins. They may have custom parameters.
 if [[ -d "$UNITDIR/$UNIT.d" ]] && compgen -G "$UNITDIR/$UNIT.d/*.conf" >/dev/null; then
-    echo "Aktif özel servis ayarları var: $UNITDIR/$UNIT.d" >&2
-    echo 'Mevcut override dosyalarını incelemeden kurulum yapılmadı.' >&2; exit 1
+    echo "Active custom service settings found: $UNITDIR/$UNIT.d" >&2
+    echo 'Installation stopped so the existing overrides can be reviewed.' >&2; exit 1
 fi
 CHANGED=1
 if [[ -f "$UNITDIR/$UNIT" ]]; then
     if cmp -s "$UNITDIR/$UNIT" "$DIR/$UNIT"; then CHANGED=0
     else
-        echo "Mevcut $UNIT dosyası farklı."
-        if ! read -r -p 'Yedekleyip paketteki 15 katman/32K ayarlarıyla değiştirilsin mi? [e/H]: ' ans || [[ ! "$ans" =~ ^(e|E|evet|EVET|y|Y|yes)$ ]]; then
-            echo 'Kurulum iptal edildi; ayarlar değişmedi.'; exit 0
+        echo "Existing $UNIT file is different."
+        if ! read -r -p 'Back it up and replace it with the package 15-layer/32K settings? [y/N]: ' ans || [[ ! "$ans" =~ ^(e|E|evet|EVET|y|Y|yes|YES)$ ]]; then
+            echo 'Installation cancelled; settings were not changed.'; exit 0
         fi
     fi
 fi
@@ -218,14 +218,14 @@ if [[ ! -x "$ROOT/llama-server" ]]; then
 import json,sys,re
 r=json.load(sys.stdin)
 tag=sys.argv[1]
-if r.get("tag_name")!=tag: sys.exit("Beklenen yayın bulunamadı.")
+if r.get("tag_name")!=tag: sys.exit("Expected release was not found.")
 a={x["name"]:x for x in r.get("assets",[])}
 for name in (f"llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz", f"cudart-llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz"):
     x=a.get(name)
     if not x or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}",x.get("digest") or ""):
-        sys.exit("Resmi SHA256 özeti bulunamadı.")
+        sys.exit("Official SHA256 digest was not found.")
     if x["browser_download_url"] != f"https://github.com/ggml-org/llama.cpp/releases/download/{tag}/{name}":
-        sys.exit("Beklenmeyen indirme adresi.")
+        sys.exit("Unexpected download URL.")
     print(x["browser_download_url"]+"\t"+x["digest"][7:])
 ' "$TAG")
     IFS=$'\t' read -r BIN_URL BIN_SHA <<< "$(head -n1 <<< "$ASSETS")"
@@ -243,17 +243,17 @@ for name in (f"llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz", f"cudart-llama-{tag
     printf '%s\n' "$TAG" > "$STAGE/.release-tag"
     DEPS=$(LD_LIBRARY_PATH="$STAGE" ldd "$STAGE/libggml-cuda.so")
     printf '%s\n' "$DEPS"
-    ! grep -q 'not found' <<< "$DEPS" || { echo 'Eksik CUDA kütüphanesi.' >&2; exit 1; }
+    ! grep -q 'not found' <<< "$DEPS" || { echo 'A CUDA library is missing.' >&2; exit 1; }
     DEVICES=$(LD_LIBRARY_PATH="$STAGE" "$STAGE/llama-server" --list-devices 2>&1)
     printf '%s\n' "$DEVICES"
-    grep -Eq 'CUDA0:.*MX150' <<< "$DEVICES" || { echo 'MX150 tanınmadı.' >&2; exit 1; }
+    grep -Eq 'CUDA0:.*MX150' <<< "$DEVICES" || { echo 'MX150 was not detected.' >&2; exit 1; }
     sudo -v
     STAGE_OPT=$(sudo mktemp -d /opt/llama.cpp-cuda.new.XXXXXX)
     sudo cp -a "$STAGE"/. "$STAGE_OPT/"
     sudo chown -R root:root "$STAGE_OPT"
     sudo chmod 755 "$STAGE_OPT"
     if command -v restorecon >/dev/null; then sudo restorecon -RF "$STAGE_OPT"; fi
-    [[ ! -e "$ROOT" ]] || { echo 'Hedef bu sırada oluşturulmuş; değiştirilmedi.' >&2; exit 1; }
+    [[ ! -e "$ROOT" ]] || { echo 'The target was created during installation; it was not changed.' >&2; exit 1; }
     sudo mv -- "$STAGE_OPT" "$ROOT"
     STAGE_OPT=
     if command -v restorecon >/dev/null; then sudo restorecon -RF "$ROOT"; fi
@@ -262,7 +262,7 @@ fi
 # Validate even an existing installation; do not overwrite it.
 DEVICES=$(LD_LIBRARY_PATH="$ROOT" "$ROOT/llama-server" --list-devices 2>&1)
 printf '%s\n' "$DEVICES"
-grep -Eq 'CUDA0:.*MX150' <<< "$DEVICES" || { echo 'Mevcut CUDA paketi MX150 tanımadı.' >&2; exit 1; }
+grep -Eq 'CUDA0:.*MX150' <<< "$DEVICES" || { echo 'The existing CUDA package did not detect the MX150.' >&2; exit 1; }
 
 ACTIVE=0
 if systemctl --user is-active --quiet "$UNIT"; then
@@ -272,7 +272,7 @@ if systemctl --user is-active --quiet "$UNIT"; then
 import json,sys
 s=json.load(sys.stdin)
 if not isinstance(s,list) or not s or any(x.get("is_processing",True) for x in s):
-    sys.exit("Model meşgul veya durum doğrulanamadı.")
+    sys.exit("Model is busy or its state could not be verified.")
 '
     fi
 fi
@@ -291,8 +291,12 @@ if (( CHANGED )); then
     install -m 644 "$DIR/$UNIT" "$UNITDIR/$UNIT"
 fi
 restore_unit() {
+    # A matching service file was never changed; leave it and its state alone.
+    if (( ! CHANGED )); then
+        return 0
+    fi
     if [[ -n "$UNITBACKUP" ]]; then
-        echo 'Önceki servis dosyası geri yükleniyor.' >&2
+        echo 'Restoring the previous service file.' >&2
         systemctl --user stop "$UNIT" || true
         cp -a "$UNITBACKUP" "$UNITDIR/$UNIT"
         systemctl --user daemon-reload
@@ -300,7 +304,7 @@ restore_unit() {
             systemctl --user restart "$UNIT" || true
         fi
     else
-        echo 'İlk kurulum geri alınıyor.' >&2
+        echo 'Rolling back the first installation.' >&2
         systemctl --user disable --now "$UNIT" >/dev/null 2>&1 || true
         rm -f -- "$UNITDIR/$UNIT"
         systemctl --user daemon-reload || true
@@ -317,11 +321,11 @@ elif (( ! ACTIVE )); then
 fi
 
 # First download may take minutes; do not kill the service just for waiting.
-echo "Model ilk kez indiriliyorsa biraz sürebilir."
+echo 'The first model download may take a while.'
 for i in $(seq 1 60); do
     if curl -fsS --max-time 3 "$API/health" >/dev/null 2>&1; then
-        echo 'CUDA servisi sağlıklı.'
-        echo 'Güncelleme aracı: ~/.local/bin/llama-cuda-update --help'
+        echo 'CUDA service is healthy.'
+        echo 'Update tool: ~/.local/bin/llama-cuda-update --help'
         exit 0
     fi
     sleep 5
@@ -329,7 +333,7 @@ done
 if (( CHANGED )); then
     restore_unit
 fi
-echo 'Servis bu sürede hazır olmadı. İlk kurulumda model indiriliyor olabilir.' >&2
-echo "Kontrol: journalctl --user -u $UNIT -n 50 --no-pager" >&2
-if [[ -n "$UNITBACKUP" ]]; then echo "Önceki servis yedeği: $UNITBACKUP" >&2; fi
+echo 'The service did not become ready in time. The model may still be downloading on first install.' >&2
+echo "Check: journalctl --user -u $UNIT -n 50 --no-pager" >&2
+if [[ -n "$UNITBACKUP" ]]; then echo "Previous service backup: $UNITBACKUP" >&2; fi
 exit 1

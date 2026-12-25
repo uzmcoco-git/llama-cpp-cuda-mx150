@@ -54,7 +54,7 @@ for d in "${@:4}"; do [[ "$d" == "$CUDA_ROOT"* ]] || exit 97; done
 "$@"
 ''')
         env=dict(os.environ,HOME=str(h),XDG_CACHE_HOME=str(h/".cache"),XDG_RUNTIME_DIR=t,PATH=str(bin)+":"+os.environ['PATH'],LOG=str(log),STATE=str(state),UNIT_FILE=str(unit),CUDA_ROOT=str(root),TEST_CASE=mode)
-        r=subprocess.run(["bash",str(script),"--uninstall"],input="H\n" if mode=="cancel" else "e\n",text=True,capture_output=True,env=env)
+        r=subprocess.run(["bash",str(script),"--uninstall"],input="N\n" if mode=="cancel" else "e\n",text=True,capture_output=True,env=env)
         print(mode, "exit",r.returncode, r.stdout.splitlines()[-1:] , r.stderr)
         if mode=="success":
             assert r.returncode==0 and all(not d.exists() for d in paths+[unit,link,updater,package_backup])
