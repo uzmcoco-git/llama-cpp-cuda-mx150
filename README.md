@@ -1,10 +1,14 @@
-# llama.cpp CUDA for NVIDIA MX150
+# llama.cpp CUDA Service Manager for NVIDIA MX150
+
+**English** | [Türkçe](README.tr.md) · **Development · hardware-tested**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Tests](https://github.com/UZMCO/llama-cpp-cuda-mx150/actions/workflows/tests.yml/badge.svg)](https://github.com/UZMCO/llama-cpp-cuda-mx150/actions/workflows/tests.yml)
+
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Test results](TEST_RESULTS.md)
+
+## Overview
 
 A standalone llama.cpp setup for the **NVIDIA GeForce MX150 (Pascal, compute capability 6.1, 2 GB VRAM)** on Fedora Linux. It uses official prebuilt CUDA 12.8 packages and a tuned hybrid CPU/GPU configuration, avoiding a local CUDA Toolkit or source compilation.
-
-[English](README.md) | [Türkçe](README.tr.md)
-
-## Why this project?
 
 Older Pascal GPUs cannot be targeted by CUDA 13 Toolkit builds. The official llama.cpp Linux CUDA 12.8 build still works on the MX150 and processes long prompts substantially faster than the Vulkan backend on the tested laptop.
 
@@ -21,7 +25,7 @@ The project downloads official release assets, not modified binaries. It provide
 
 The installer downloads approximately 800 MB of CUDA packages and the 2.74 GB model if it is not already cached. The NVIDIA driver is not installed or changed. The CUDA version shown by nvidia-smi describes the driver API, not the packaged runtime.
 
-## Installation
+## Quick start
 
 From the repository folder on Fedora:
 
@@ -56,7 +60,7 @@ If the command is not on your PATH, use ~/.local/bin/llama-cuda-update.
 
 Successful upgrades and tests offer optional removal of timestamped previous builds. Default: No.
 
-## Default configuration
+## Configuration
 
 | Setting | Value |
 |---|---|
@@ -74,7 +78,7 @@ Successful upgrades and tests offer optional removal of timestamped previous bui
 
 Service flags are in llama-server.service. The server is restricted to localhost by default.
 
-## Benchmarks
+## Performance
 
 Test system: ASUS X510, Intel Core i7-8550U, 16 GB RAM, GeForce MX150 2 GB, Fedora 45. Same Qwen3.5-4B Q4_K_M model and 15 GPU layers; llama.cpp b13683, one measurement per run.
 
@@ -98,7 +102,7 @@ GPU utilization     : 56%
 
 The GPU reached 86 °C during repeated testing. Allow the laptop to cool between long tests. Attempts to offload 17 layers with a 32K context ran out of VRAM; 16 layers with a smaller microbatch left little free memory. The default 15-layer configuration is the tested balance.
 
-## Local API
+## Local API and clients
 
 ~~~bash
 curl -fsS http://127.0.0.1:8080/health
@@ -109,7 +113,7 @@ curl -fsS http://127.0.0.1:8080/v1/chat/completions \
 
 Use a trusted SSH tunnel for remote clients instead of exposing the unauthenticated endpoint.
 
-## Service and troubleshooting
+## Troubleshooting
 
 ~~~bash
 systemctl --user status llama-server.service
@@ -119,7 +123,7 @@ watch -n 1 nvidia-smi
 
 The model service is enabled at user login. Enable lingering only if you want the service to run without an interactive login.
 
-## Complete removal
+## Uninstall
 
 ~~~bash
 ./install.sh --uninstall
@@ -133,7 +137,7 @@ The confirmation prompt is `Proceed with full removal? [y/N]:`; the default is N
 
 Run `llama-cuda-update --self-update` to refresh only the installed updater. It does not run the downloaded script, use sudo, or change CUDA, the model, or the service. A missing or invalid API response, SHA mismatch, or failed `bash -n` check leaves the installed updater unchanged. No persistent backup is created.
 
-## Validation
+## Tests
 
 Run these checks without an NVIDIA GPU:
 
@@ -147,7 +151,9 @@ python3 tests/test-self-update.py
 
 The mock tests use temporary files and fake systemd/download commands. They cover cancellation, foreign services, busy inference, successful and repeated removal, unchanged service rollback, rejection of missing or invalid archive digests before downloads, and updater self-update success and failure cases. They do not change the host system. A real CUDA GPU is required to validate inference performance.
 
-## Upstream projects
+See [TESTING.md](TESTING.md) and [TEST_RESULTS.md](TEST_RESULTS.md).
+
+## Related projects and upstream
 
 - [llama.cpp official releases](https://github.com/ggml-org/llama.cpp/releases)
 - [Verified b13710 release](https://github.com/ggml-org/llama.cpp/releases/tag/b13710)
@@ -155,6 +161,7 @@ The mock tests use temporary files and fake systemd/download commands. They cove
 - [NVIDIA CUDA architecture support guidance](https://developer.nvidia.com/blog/navigating-gpu-architecture-support-a-guide-for-nvidia-cuda-developers)
 
 Original CUDA libraries, llama.cpp binaries and model weights are downloaded from their respective upstream sources, not redistributed here. Their upstream licenses apply.
+- [Apple Silicon version](https://github.com/UZMCO/llama-cpp-macos-service)
 
 ## License
 
