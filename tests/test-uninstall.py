@@ -18,6 +18,8 @@ def test(mode):
         for d in paths:
             d.mkdir(parents=True,exist_ok=True); (d/"test").write_text("x")
         updater=h/".local/bin/llama-cuda-update"; updater.parent.mkdir(parents=True); updater.touch()
+        manager=h/".local/bin/llama-mx150-manager"; manager.touch()
+        manager_state=h/".local/share/llama-mx150-manager"; manager_state.mkdir(parents=True); (manager_state/"history.jsonl").touch()
         backups=h/".local/share/llama-cpp-backups"; backups.mkdir(parents=True)
         package_backup=backups/"llama-cuda-update.20261225-102817"; package_backup.write_text("package backup")
         unrelated_backup=backups/"notes.txt"; unrelated_backup.write_text("keep me")
@@ -57,13 +59,13 @@ for d in "${@:4}"; do [[ "$d" == "$CUDA_ROOT"* ]] || exit 97; done
         r=subprocess.run(["bash",str(script),"--uninstall"],input="N\n" if mode=="cancel" else "e\n",text=True,capture_output=True,env=env)
         print(mode, "exit",r.returncode, r.stdout.splitlines()[-1:] , r.stderr)
         if mode=="success":
-            assert r.returncode==0 and all(not d.exists() for d in paths+[unit,link,updater,package_backup])
+            assert r.returncode==0 and all(not d.exists() for d in paths+[unit,link,updater,manager,manager_state,package_backup])
             assert custom.exists() and unrelated_backup.read_text()=="keep me" and backups.exists()
             assert "disable --now" in log.read_text()
             r2=subprocess.run(["bash",str(script),"--uninstall"],input="e\n",text=True,capture_output=True,env=env)
             assert r2.returncode==0, r2.stderr
         else:
-            assert all(d.exists() for d in paths+[unit,drop,link,updater,package_backup,unrelated_backup])
+            assert all(d.exists() for d in paths+[unit,drop,link,updater,manager,manager_state,package_backup,unrelated_backup])
             assert "disable --now" not in log.read_text()
             assert (r.returncode==0)==(mode=="cancel")
         assert other.exists() and otheropt.exists()
