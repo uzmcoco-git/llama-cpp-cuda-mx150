@@ -65,6 +65,8 @@ uninstall() {
     done
     for d in "$UNITDIR/$UNIT" \
              "$HOME/.local/bin/llama-cuda-update" \
+             "$HOME/.local/bin/llama-mx150-manager" \
+             "$HOME/.local/share/llama-mx150-manager" \
              "$cache/$model" "$cache/.locks/$model"; do
         [[ -e "$d" || -L "$d" ]] || continue
         user_paths+=("$d")

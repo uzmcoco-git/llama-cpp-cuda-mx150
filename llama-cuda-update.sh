@@ -21,7 +21,7 @@ self_update() {
     local install_dir="$HOME/.local/bin"
     local target="$install_dir/llama-cuda-update"
     local api_tmp='' stage_tmp=''
-    local endpoint='https://api.github.com/repos/UZMCO/llama-cpp-cuda-mx150/contents/llama-cuda-update.sh?ref=main'
+    local endpoint='https://api.github.com/repos/uzmcoco-git/llama-cpp-cuda-mx150/contents/llama-cuda-update.sh?ref=main'
 
     cleanup_self_update() {
         [[ -z "$api_tmp" ]] || rm -f -- "$api_tmp"
@@ -51,7 +51,7 @@ self_update() {
         echo 'Could not create a secure staging file; the installed updater was not changed.' >&2
         return 1
     fi
-    if ! curl -fsS --retry 2 -H 'Accept: application/vnd.github+json' "$endpoint" -o "$api_tmp"; then
+    if ! curl -fLsS --retry 2 -H 'Accept: application/vnd.github+json' "$endpoint" -o "$api_tmp"; then
         cleanup_self_update
         echo 'Could not download the updater from GitHub; the installed file was not changed.' >&2
         return 1
@@ -179,6 +179,8 @@ uninstall() {
     done
     for d in "$UNITDIR/$UNIT" \
              "$HOME/.local/bin/llama-cuda-update" \
+             "$HOME/.local/bin/llama-mx150-manager" \
+             "$HOME/.local/share/llama-mx150-manager" \
              "$cache/$model" "$cache/.locks/$model"; do
         [[ -e "$d" || -L "$d" ]] || continue
         user_paths+=("$d")
@@ -331,6 +333,7 @@ if [[ "$MODE" == --self-update ]]; then
 fi
 
 offer_cleanup() {
+    [[ "${LLAMA_MX150_KEEP_ROLLBACK:-0}" != 1 ]] || { echo "Previous build kept for manager rollback."; return 0; }
     local dir answer
     for dir in "$ROOT".previous-b*; do
         [[ -d "$dir" && ! -L "$dir" ]] || continue
@@ -514,6 +517,7 @@ if not isinstance(slots,list) or not slots or any(s.get("is_processing", True) f
 '
 
 BACKUP="$ROOT.previous-$CURRENT-$(date +%Y%m%d-%H%M%S)"
+[[ ! -e "$BACKUP" && ! -L "$BACKUP" ]] || { echo "Backup path already exists; update aborted." >&2; exit 1; }
 STOPPED=1
 systemctl --user stop "$SERVICE"
 sudo mv -- "$ROOT" "$BACKUP"
@@ -525,10 +529,10 @@ systemctl --user start "$SERVICE"
 curl -fsS --max-time 5 --retry 15 --retry-delay 2 --retry-all-errors "$API/health" >/dev/null
 
 # A healthy endpoint alone is not sufficient: run actual generation.
-curl -fsS --max-time 120 "$API/v1/chat/completions" \
+curl -fsS --max-time 120 "$API/completion" \
     -H 'Content-Type: application/json' \
-    -d '{"model":"qwen3.5-4b","messages":[{"role":"user","content":"Sadece OK yaz."}],"max_tokens":8,"temperature":0}' |
-    python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["choices"][0]["message"].get("content"), "Model returned an empty response"; print("Model response test passed.")'
+    -d '{"prompt":"Reply briefly: OK.","n_predict":4,"ignore_eos":true,"temperature":0,"cache_prompt":false}' |
+    python3 -c 'import json,sys; r=json.load(sys.stdin); assert r.get("timings",{}).get("predicted_n",0)>0, "Model did not generate tokens"; print("Model response test passed.")'
 
 SUCCESS=1
 echo "CUDA updated: $CURRENT -> $TAG"

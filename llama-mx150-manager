@@ -1,0 +1,676 @@
+#!/usr/bin/env python3
+"""GeForce MX150 CUDA 12.8 manager; extends the tested legacy installer/updater."""
+import argparse
+import base64
+import contextlib
+import csv
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+VERSION = "0.1.0"
+HOME = Path.home()
+ROOT = Path("/opt/llama.cpp-cuda")
+UNIT = "llama-server.service"
+UNITFILE = HOME / ".config/systemd/user" / UNIT
+STATE = HOME / ".local/share/llama-mx150-manager"
+BIN = HOME / ".local/bin"
+COMMAND = BIN / "llama-mx150-manager"
+UPDATER = BIN / "llama-cuda-update"
+TOOLS = STATE / "tools"
+PREVIOUS = STATE / "previous.json"
+HISTORY = STATE / "benchmarks.jsonl"
+REPO = "https://api.github.com/repos/uzmcoco-git/llama-cpp-cuda-mx150"
+API = "http://127.0.0.1:8080"
+DEFAULT_MODEL = "unsloth/Qwen3.5-4B-GGUF:Q4_K_M"
+MODELS = {
+    "Qwen3.5 4B (tested on MX150)": DEFAULT_MODEL,
+    "Qwen3.5 2B": "unsloth/Qwen3.5-2B-GGUF:Q4_K_M",
+    "Qwen2.5-Coder 1.5B": "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF:Q4_K_M",
+    "Phi-4 Mini 3.8B": "unsloth/Phi-4-mini-instruct-GGUF:Q4_K_M",
+}
+DEFAULTS = dict(gpu_layers=15,threads=4,batch_threads=8,context=32768,
+                batch=512,ubatch=256,flash_attn="on",cache_k="q8_0",cache_v="q8_0",
+                reasoning="off",kv_offload="on")
+FLAGS = dict(gpu_layers="-ngl",threads="-t",batch_threads="-tb",context="-c",batch="-b",ubatch="-ub",
+             flash_attn="--flash-attn",cache_k="-ctk",cache_v="-ctv",reasoning="--reasoning")
+NUMBERS = dict(gpu_layers=(0,999),threads=(1,64),batch_threads=(1,64),context=(512,32768),
+                batch=(1,1024),ubatch=(1,512))
+ENUMS = dict(flash_attn=("on","off","auto"),cache_k=("f16","q8_0","q4_0"),
+             cache_v=("f16","q8_0","q4_0"),reasoning=("on","off","auto"),kv_offload=("on","off"))
+VALUE_FLAGS = set(FLAGS.values()) | {"-hf","--alias","--device","-np","--host","--port"}
+BOOL_FLAGS = {"--no-mmproj","--jinja","--no-kv-offload","-nkvo"}
+
+
+class Error(Exception): pass
+
+
+def die(text): raise Error(text)
+
+
+def run(*cmd,check=True,capture=True,env=None):
+    try:
+        p=subprocess.run([str(x) for x in cmd],text=True,capture_output=capture,env=env)
+    except FileNotFoundError: die("Missing command: "+str(cmd[0]))
+    if check and p.returncode:
+        die(f"{cmd[0]} failed ({p.returncode}): {(p.stderr or p.stdout or '').strip()[-500:]}")
+    return p
+
+
+def sysctl(*cmd,check=True): return run("systemctl","--user",*cmd,check=check)
+def active(): return sysctl("is-active","--quiet",UNIT,check=False).returncode==0
+def enabled(): return sysctl("is-enabled","--quiet",UNIT,check=False).returncode==0
+
+
+def hw():
+    r=run("nvidia-smi","--query-gpu=name,driver_version,memory.total,temperature.gpu,memory.used,memory.free,utilization.gpu",
+          "--format=csv,noheader,nounits")
+    out=[]
+    for v in csv.reader(r.stdout.splitlines(),skipinitialspace=True):
+        if len(v)==7 and re.search(r"\bMX150\b",v[0],re.I):
+            out.append(dict(zip(["gpu","driver","vram_total_mib","temperature_c","vram_used_mib","vram_free_mib","utilization_percent"],[x.strip() for x in v])))
+    if not out: die("This manager requires an NVIDIA GeForce MX150.")
+    return out
+
+
+def guard(require_gpu=True):
+    import platform
+    if platform.system()!="Linux" or platform.machine()!="x86_64" or os.getuid()==0:
+        die("Run as a normal user on Linux x86_64.")
+    if require_gpu: hw()
+
+
+def no_links(path):
+    path=Path(path)
+    for p in (path,*path.parents):
+        if p==HOME: break
+        if p.is_symlink(): die("Refusing symbolic link: "+str(p))
+    return path
+
+
+def atomic(path,data,mode=0o600):
+    path=no_links(path)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent,prefix=".mx150-",delete=False) as f:
+        temp=Path(f.name)
+        try:
+            f.write(data);f.flush();os.fsync(f.fileno());temp.chmod(mode);os.replace(temp,path)
+        finally: temp.unlink(missing_ok=True)
+
+
+def load_json(path):
+    return json.loads(no_links(path).read_text())
+
+
+def save_json(path,obj): atomic(path,(json.dumps(obj,indent=2)+"\n").encode())
+
+
+@contextlib.contextmanager
+def lock(legacy=False):
+    if legacy:
+        path=Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")/f"llama-cuda-update-{os.getuid()}.lock"
+    else:
+        path=STATE/".manager.lock"
+    no_links(path);path.parent.mkdir(parents=True,exist_ok=True)
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    meta=os.fstat(fd)
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid!=os.getuid():
+        os.close(fd);die("Unsafe manager lock file.")
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd);die("Another manager/install/update operation is running.")
+    try: yield
+    finally: os.close(fd)
+
+
+def model_id(s):
+    if not isinstance(s,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+",s):
+        die("Model must be OWNER/REPO:QUANT, e.g. "+DEFAULT_MODEL)
+    if any(x in (".","..") for x in re.split("[:/]",s)): die("Invalid model identifier.")
+    return s
+
+
+def choose_model(value):
+    if value: return model_id(value)
+    if not sys.stdin.isatty(): die("Provide OWNER/REPO:QUANT in non-interactive mode.")
+    for i,(label,ident) in enumerate(MODELS.items(),1): print(f"{i}) {label}: {ident}")
+    print(f"{len(MODELS)+1}) Custom Hugging Face model\n0) Cancel")
+    x=input("Select: ").strip()
+    if not x.isdigit() or not 1<=int(x)<=len(MODELS)+1: die("Cancelled or invalid selection.")
+    if int(x)==len(MODELS)+1: return model_id(input("OWNER/REPO:QUANT: ").strip())
+    return list(MODELS.values())[int(x)-1]
+
+
+def validate(params):
+    if set(params)!=set(DEFAULTS): die("Unsupported parameter schema.")
+    for k,(lo,hi) in NUMBERS.items():
+        if type(params[k]) is not int or not lo<=params[k]<=hi: die(f"Invalid {k}: {lo}..{hi}")
+    for k,values in ENUMS.items():
+        if params[k] not in values: die(f"Invalid {k}: choose {'/'.join(values)}")
+    if params["ubatch"]>params["batch"]: die("ubatch must not exceed batch.")
+    if params["cache_v"]!="f16" and params["flash_attn"]!="on": die("Quantized V cache needs Flash Attention on.")
+    return params
+
+
+def unit_section(raw):
+    if not isinstance(raw,str) or "\x00" in raw: die("Invalid service file.")
+    lines=raw.splitlines(keepends=True);start=None;end=None;section=""
+    for i,line in enumerate(lines):
+        t=line.strip()
+        if t.startswith("[") and t.endswith("]"): section=t
+        if section=="[Service]" and re.match(r"^\s*ExecStart\s*=",line):
+            if start is not None: die("Multiple ExecStart directives are not supported.")
+            start=i;end=i+1
+            while lines[end-1].rstrip("\r\n").endswith("\\"):
+                if end>=len(lines): die("Incomplete ExecStart.")
+                end+=1
+    if start is None: die("Service has no compatible ExecStart.")
+    return lines,start,end
+
+
+def parse_unit(raw):
+    lines,s,e=unit_section(raw)
+    command="".join(lines[s:e]); command=re.sub(r"\\\r?\n"," ",command).split("=",1)[1].strip()
+    argv=shlex.split(command)
+    if not argv or argv[0]!=str(ROOT/"llama-server"): die("Service does not use the MX150 CUDA installation.")
+    env_lines=re.findall(r"(?m)^\s*Environment\s*=.*$",raw)
+    if len(env_lines)!=1 or not re.search(r'(?m)^Environment\s*=\s*"?LD_LIBRARY_PATH='+re.escape(str(ROOT))+r'"?\s*$',raw):
+        die("Unexpected CUDA library path or custom environment.")
+    if re.search(r"(?m)^\s*(?:EnvironmentFile|PassEnvironment|UnsetEnvironment|ExecStartPre|ExecStartPost|ExecStop|ExecStopPost|ExecReload)\s*=",raw):
+        die("Unsupported custom service directive; file preserved.")
+    vals={}; flags=set();i=1
+    while i<len(argv):
+        token=argv[i]
+        if token in vals or token in flags: die("Duplicate argument: "+token)
+        if token in VALUE_FLAGS:
+            if i+1==len(argv): die("Missing value: "+token)
+            vals[token]=argv[i+1];i+=2
+        elif token in BOOL_FLAGS: flags.add(token);i+=1
+        else: die("Unsupported custom argument; preserving service: "+token)
+    required={"--device":"CUDA0","-np":"1","--host":"127.0.0.1","--port":"8080"}
+    if any(vals.get(k)!=v for k,v in required.items()) or not {"--jinja","--no-mmproj"}.issubset(flags):
+        die("External or unsupported service options; configuration preserved.")
+    if set(vals)!=(set(FLAGS.values())|{"-hf","--alias"}|set(required)): die("Unrecognized service options.")
+    alias=vals["--alias"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}",alias): die("Invalid model alias.")
+    params={}
+    for k,f in FLAGS.items(): params[k]=int(vals[f]) if k in NUMBERS else vals[f]
+    params["kv_offload"]="off" if flags.intersection({"--no-kv-offload","-nkvo"}) else "on"
+    if {"--no-kv-offload","-nkvo"}.issubset(flags): die("Duplicate KV offload flag.")
+    return dict(model=model_id(vals["-hf"]),alias=alias,params=validate(params),argv=argv)
+
+
+def render_unit(raw,model,params,alias):
+    model_id(model);validate(params)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}",alias): die("Invalid alias.")
+    lines,s,e=unit_section(raw)
+    groups=[str(ROOT/"llama-server"),"-hf "+model,"--alias "+alias,"--device CUDA0"]
+    groups.extend(FLAGS[k]+" "+str(params[k]) for k in FLAGS)
+    groups.extend(["-np 1","--no-mmproj","--host 127.0.0.1 --port 8080","--jinja"])
+    if params["kv_offload"]=="off": groups.append("--no-kv-offload")
+    # Inputs are strictly validated; no external shell or substitutions.
+    content="ExecStart="+(" \\\n    ".join(groups))+"\n"
+    # Replace only the contiguous old explanatory comment block; leave the rest of the unit intact.
+    comment_start=s
+    while comment_start>0 and lines[comment_start-1].lstrip().startswith("#"): comment_start-=1
+    result="".join(lines[:comment_start])+"# MX150 model and inference parameters (managed by llama-mx150-manager).\n"+content+"".join(lines[e:])
+    result=result.replace("Description=Qwen3.5-4B CUDA AI Server","Description=MX150 CUDA AI Server",1)
+    parse_unit(result)
+    return result
+
+
+def unit_state(allow_missing=False):
+    r=sysctl("show",UNIT,"-p","LoadState","-p","FragmentPath","-p","DropInPaths","-p","ExecStart",check=False)
+    info=dict(l.split("=",1) for l in r.stdout.splitlines() if "=" in l)
+    if info.get("LoadState")=="not-found" and not UNITFILE.exists() and allow_missing: return None
+    if r.returncode or info.get("LoadState")!="loaded": die("Cannot verify managed systemd unit.")
+    no_links(UNITFILE)
+    if info.get("FragmentPath")!=str(UNITFILE): die("Different service file; not modified.")
+    dropins=info.get("DropInPaths","")
+    if dropins:
+        # A Fedora generic timeout drop-in is harmless; unit-specific overrides are not.
+        for path in shlex.split(dropins):
+            if path!="/usr/lib/systemd/user/service.d/10-timeout-abort.conf":
+                die("Custom service drop-in detected; configuration preserved.")
+    raw=UNITFILE.read_text()
+    cfg=parse_unit(raw)
+    effective=info.get("ExecStart","")
+    match=re.search(r"argv\[\]=(.*?)\s*;\s*ignore_errors=",effective)
+    if not match or shlex.split(match.group(1))!=cfg["argv"]:
+        die("Effective systemd arguments differ; reload or review overrides first.")
+    return raw,cfg
+
+
+def api(path,data=None,timeout=10):
+    body=None if data is None else json.dumps(data).encode()
+    req=urllib.request.Request(API+path,data=body,headers={"Content-Type":"application/json"})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=timeout) as r:
+        return json.load(r)
+
+
+def healthy():
+    try: return api("/health").get("status")=="ok"
+    except (OSError,ValueError,AttributeError): return False
+
+
+def idle():
+    if not active(): return
+    try: slots=api("/slots")
+    except (OSError,ValueError): die("Cannot verify idle model; service left unchanged.")
+    if not isinstance(slots,list) or not slots or any(not isinstance(s,dict) or s.get("is_processing") is not False for s in slots):
+        die("Model is busy or state is unknown; service left unchanged.")
+
+
+def port_free():
+    with socket.socket() as s:
+        s.settimeout(.5);return s.connect_ex(("127.0.0.1",8080))!=0
+
+
+def smoke(alias,seconds=300):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        if active() and healthy():
+            try:
+                models=api("/v1/models").get("data",[])
+                if any(x.get("id")==alias for x in models): break
+            except (OSError,ValueError,AttributeError): pass
+        time.sleep(2)
+    else: die("Service/alias did not become ready. See --logs.")
+    r=api("/completion",{"prompt":"Reply briefly: OK.","n_predict":4,"ignore_eos":True,"temperature":0,"cache_prompt":False},timeout=120)
+    if r.get("timings",{}).get("predicted_n",0)<1: die("Model did not generate tokens.")
+
+
+def build_tag(root=None):
+    root=ROOT if root is None else root
+    no_links(root)
+    p=root/".release-tag"
+    if not p.is_file() or p.is_symlink(): die("Expected verified CUDA release marker is missing.")
+    tag=p.read_text().strip()
+    if not re.fullmatch(r"b[0-9]+",tag): die("Invalid build tag.")
+    return tag
+
+
+def probe(root=None):
+    root=ROOT if root is None else root
+    tag=build_tag(root)
+    if not (root/"llama-server").is_file() or (root/"llama-server").is_symlink() or not (root/"libggml-cuda.so").is_file():
+        die("Incomplete CUDA package: "+str(root))
+    result=run(root/"llama-server","--list-devices",env={**os.environ,"LD_LIBRARY_PATH":str(root)})
+    if not re.search(r"CUDA0:.*\bMX150\b",result.stdout+"\n"+result.stderr,re.I):
+        die("CUDA0 did not detect the GeForce MX150.")
+    return tag
+
+
+def snapshot_params(raw):
+    return {"kind":"settings","raw":raw,"build":build_tag(),"pending":False}
+
+
+def apply_unit(raw):
+    probe();old,oldcfg=unit_state()
+    new=parse_unit(raw); was_active=active()
+    if old==raw: print("Parameters unchanged.");return
+    if was_active: idle()
+    prior_record=PREVIOUS.read_bytes() if PREVIOUS.exists() and not PREVIOUS.is_symlink() else None
+    prev=snapshot_params(old);prev["pending"]=not was_active
+    save_json(PREVIOUS,prev)
+    try:
+        if was_active: sysctl("stop",UNIT)
+        if was_active and not port_free(): die("Port 8080 became occupied.")
+        atomic(UNITFILE,raw.encode(),0o644);sysctl("daemon-reload")
+        if was_active: sysctl("start",UNIT);smoke(new["alias"])
+    except (Error,OSError,ValueError,KeyboardInterrupt) as ex:
+        with contextlib.suppress(Error): sysctl("stop",UNIT,check=False)
+        atomic(UNITFILE,old.encode(),0o644);sysctl("daemon-reload")
+        if was_active:
+            try: sysctl("start",UNIT);smoke(oldcfg["alias"])
+            except (Error,OSError,ValueError) as recovery: print("Previous service recovery could not be verified:",recovery,file=sys.stderr)
+        if prior_record is not None: atomic(PREVIOUS,prior_record)
+        else: PREVIOUS.unlink(missing_ok=True)
+        die("Change failed; previous unit restored: "+str(ex))
+    print("Configuration saved." if was_active else "Settings saved; stopped state preserved. Model validation on next start.")
+
+
+def pending_start():
+    raw,cfg=unit_state();probe()
+    if active(): print("Service already active." if healthy() else "Service active but not ready; see --logs.");return
+    if not port_free(): die("Port 8080 occupied; existing service preserved.")
+    try:
+        sysctl("start",UNIT);smoke(cfg["alias"])
+    except (Error,OSError,ValueError,KeyboardInterrupt) as ex:
+        sysctl("stop",UNIT,check=False)
+        if PREVIOUS.exists():
+            prev=load_json(PREVIOUS)
+            if prev.get("kind")=="settings" and prev.get("pending") and build_tag()==prev.get("build"):
+                parse_unit(prev["raw"])
+                atomic(UNITFILE,prev["raw"].encode(),0o644);sysctl("daemon-reload");prev["pending"]=False;save_json(PREVIOUS,prev)
+                die("Start failed; previous configuration restored, service remains stopped: "+str(ex))
+        die("Start failed; service remains stopped: "+str(ex))
+    if PREVIOUS.exists():
+        prev=load_json(PREVIOUS)
+        if prev.get("pending"): prev["pending"]=False;save_json(PREVIOUS,prev)
+    print("Service started and generation verified.")
+
+
+def helper_file(name):
+    p=Path(__file__).resolve().parent/name
+    if p.is_file(): return no_links(p)
+    candidate=TOOLS/name
+    if candidate.is_file(): return no_links(candidate)
+    die("Installation helpers missing; use the repository package.")
+
+
+def verify_code(name,data):
+    if len(data)>1000000: die("Invalid downloaded file length.")
+    if name=="llama-mx150-manager":
+        if b"GeForce MX150 CUDA 12.8 manager" not in data[:200]: die("Invalid manager marker.")
+        compile(data,name,"exec")
+    elif name.endswith(".sh"):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(data);f.flush();run("bash","-n",f.name)
+    else: parse_unit(data.decode())
+
+
+def package_bytes():
+    src=Path(__file__).resolve().parent
+    files={"llama-mx150-manager":Path(__file__).resolve()}
+    for name in ("install.sh","llama-cuda-update.sh","llama-server.service"):
+        files[name]=src/name if (src/name).is_file() else helper_file(name)
+    contents={k:p.read_bytes() for k,p in files.items()}
+    for k,v in contents.items(): verify_code(k,v)
+    return contents
+
+
+def install_files(contents):
+    destinations={COMMAND:contents["llama-mx150-manager"],UPDATER:contents["llama-cuda-update.sh"]}
+    destinations.update({TOOLS/n:contents[n] for n in ("install.sh","llama-cuda-update.sh","llama-server.service")})
+    backups={}
+    for p in destinations:
+        no_links(p)
+        if p.exists() and not p.is_file(): die("Unexpected destination: "+str(p))
+        if p.exists():
+            backups[p]=(p.read_bytes(),stat.S_IMODE(p.stat().st_mode))
+    if COMMAND in backups and b"GeForce MX150 CUDA 12.8 manager" not in backups[COMMAND][0][:200]:
+        die("A different command already exists: "+str(COMMAND))
+    if UPDATER in backups and b"MX150" not in backups[UPDATER][0][:1000]:
+        die("A different updater already exists: "+str(UPDATER))
+    changed=[]
+    try:
+        for p,data in destinations.items():
+            atomic(p,data,0o644 if p.name.endswith(".service") else 0o755);changed.append(p)
+    except (Error,OSError,KeyboardInterrupt):
+        for p in reversed(changed):
+            if p in backups: atomic(p,*backups[p])
+            else: p.unlink(missing_ok=True)
+        raise
+
+
+def install():
+    contents=package_bytes()
+    if unit_state(allow_missing=True):
+        probe()
+        # Existing service/model is untouched; only install manager and verified helper copies.
+        with lock(legacy=True): install_files(contents)
+        print("Manager installed; existing service and settings preserved.");return
+    if not port_free(): die("Port 8080 occupied. Existing server preserved.")
+    # Legacy installer performs official verified package install and activation.
+    run("bash",helper_file("install.sh"),"--install",capture=False)
+    unit_state();probe()
+    with lock(legacy=True): install_files(contents)
+    print("MX150 manager installed.")
+
+
+def github_json(url):
+    req=urllib.request.Request(url,headers={"Accept":"application/vnd.github+json","User-Agent":"llama-mx150-manager"})
+    with urllib.request.urlopen(req,timeout=30) as r: return json.load(r)
+
+
+def fetch_source(name,ref):
+    r=github_json(REPO+"/contents/"+name+"?ref="+ref)
+    size=r.get("size")
+    if r.get("type")!="file" or r.get("path")!=name or r.get("encoding")!="base64" or type(size) is not int or not 1<=size<=1000000:
+        die("Invalid metadata for "+name)
+    data=base64.b64decode("".join(r["content"].split()),validate=True)
+    expected=r.get("sha","")
+    sha=hashlib.sha1(f"blob {len(data)}\0".encode()+data).hexdigest()
+    if len(data)!=size or sha!=expected: die("Git blob SHA/size mismatch for "+name)
+    verify_code(name,data)
+    return data
+
+
+def self_update():
+    ref=github_json(REPO+"/commits/main").get("sha","")
+    if not re.fullmatch(r"[a-f0-9]{40}",ref): die("Cannot resolve pinned repository commit.")
+    names=("llama-mx150-manager","install.sh","llama-cuda-update.sh","llama-server.service")
+    data={n:fetch_source(n,ref) for n in names}
+    with lock(legacy=True): install_files(data)
+    print("Manager and legacy helpers updated to commit "+ref[:12]+"; service left unchanged.")
+
+
+def update():
+    raw,cfg=unit_state();probe();idle()
+    if not active(): die("Start the service before updating; stopped service was not changed.")
+    old=build_tag();paths=set(ROOT.parent.glob(ROOT.name+".previous-b*"))
+    run("bash",helper_file("llama-cuda-update.sh"),"--apply",capture=False,
+        env={**os.environ,"LLAMA_MX150_KEEP_ROLLBACK":"1"})
+    new=build_tag()
+    if new==old: print("Already current.");return
+    added=[p for p in ROOT.parent.glob(ROOT.name+".previous-"+old+"-*") if p not in paths and not p.is_symlink() and p.is_dir()]
+    if len(added)!=1: die("Update completed, but unique rollback backup could not be verified.")
+    backup=validate_backup(str(added[0]),old)
+    save_json(PREVIOUS,{"kind":"build","backup":str(backup),"previous_build":old,"current_build":new,"raw":raw})
+    print("Previous CUDA build kept for --rollback.")
+
+
+def validate_backup(path,tag):
+    p=Path(path)
+    if p.parent!=ROOT.parent or not re.fullmatch(re.escape(ROOT.name)+r"\.previous-"+re.escape(tag)+r"-[0-9]{8}-[0-9]{6}",p.name):
+        die("Unsafe rollback path.")
+    if p.is_symlink() or not p.is_dir() or p.stat().st_uid!=0 or build_tag(p)!=tag:
+        die("Missing/untrusted rollback build.")
+    return p
+
+
+def rollback():
+    if not PREVIOUS.exists(): die("No manager rollback recorded.")
+    prev=load_json(PREVIOUS)
+    raw,cfg=unit_state()
+    if prev.get("kind")=="settings":
+        if build_tag()!=prev["build"]: die("Build changed outside the manager; previous settings not applied.")
+        apply_unit(prev["raw"]);print("Previous settings restored.");return
+    if prev.get("kind")!="build" or build_tag()!=prev.get("current_build") or raw!=prev.get("raw"):
+        die("Current build or configuration changed outside manager; rollback refused.")
+    old=prev["previous_build"];backup=validate_backup(prev["backup"],old);probe(backup)
+    was_active=active();idle()
+    if not was_active and not port_free(): die("Port occupied.")
+    current=build_tag()
+    staged=ROOT.parent/(ROOT.name+".previous-"+current+"-"+dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    if staged.exists() or staged.is_symlink(): die("Rollback backup already exists.")
+    run("sudo","-v")
+    if was_active: sysctl("stop",UNIT)
+    moved=False;restored=False
+    try:
+        run("sudo","mv","--",ROOT,staged);moved=True
+        run("sudo","mv","--",backup,ROOT);restored=True
+        if shutil.which("restorecon"): run("sudo","restorecon","-RF",ROOT)
+        if was_active: sysctl("start",UNIT);smoke(cfg["alias"])
+    except (Error,OSError,ValueError,KeyboardInterrupt) as e:
+        if was_active: sysctl("stop",UNIT,check=False)
+        try:
+            if restored: run("sudo","mv","--",ROOT,backup)
+            if moved: run("sudo","mv","--",staged,ROOT)
+            if shutil.which("restorecon"): run("sudo","restorecon","-RF",ROOT)
+            if was_active: sysctl("start",UNIT);smoke(cfg["alias"])
+        except (Error,OSError,ValueError) as recovery:
+            die("Rollback and recovery failed; inspect exact backups: "+str(recovery))
+        die("Rollback failed; original build recovered: "+str(e))
+    save_json(PREVIOUS,{"kind":"build","backup":str(staged),"previous_build":current,"current_build":old,"raw":raw})
+    print("Previous build restored." if was_active else "Previous build restored; stopped state preserved.")
+
+
+def status():
+    _,cfg=unit_state()
+    try: cards=hw()
+    except Error as e: cards=[{"gpu":"unavailable","detail":str(e)}]
+    version=build_tag()
+    print(f"Manager: {VERSION}\nllama.cpp build: {version}\nCUDA runtime family: 12.8\nModel: {cfg['model']}\nAlias: {cfg['alias']}\nService: {'active' if active() else 'inactive'}\nAutostart: {'enabled' if enabled() else 'disabled'}\nAPI health: {'ok' if active() and healthy() else 'not ready'}")
+    for card in cards:
+        for k,v in card.items(): print(f"{k.replace('_',' ').capitalize():<24}: {v}")
+
+
+def verified_model_identity(path):
+    # Read only a GGUF model within a known shared Hugging Face cache; never hash
+    # an arbitrary file path obtained from the HTTP service.
+    if not isinstance(path,str) or not path:
+        return None
+    candidate=Path(path)
+    if not candidate.is_absolute(): candidate=HOME/candidate
+    roots=[HOME/".cache/huggingface/hub"]
+    if os.environ.get("XDG_CACHE_HOME"): roots.append(Path(os.environ["XDG_CACHE_HOME"])/"huggingface/hub")
+    if os.environ.get("HF_HUB_CACHE"): roots.append(Path(os.environ["HF_HUB_CACHE"]))
+    if os.environ.get("HF_HOME"): roots.append(Path(os.environ["HF_HOME"])/"hub")
+    try:
+        file=candidate.resolve(strict=True)
+        if not file.is_file() or not any(file.is_relative_to(r.resolve()) for r in roots): return None
+        with file.open("rb") as f:
+            first=f.read(4)
+            if first!=b"GGUF": return None
+            h=hashlib.sha256(first)
+            for chunk in iter(lambda:f.read(1024*1024),b""): h.update(chunk)
+        return h.hexdigest()
+    except (OSError,ValueError): return None
+
+
+def test():
+    probe();_,cfg=unit_state()
+    if not active() or not healthy(): die("Start service before testing.")
+    idle()
+    prompt=min(4096,cfg["params"]["context"]-80)
+    api("/completion",{"prompt":"Warmup","n_predict":1,"cache_prompt":False},timeout=120)
+    tokens=api("/tokenize",{"content":"The quick brown fox jumps over the lazy dog. "*(prompt+10)})["tokens"][:prompt]
+    if len(tokens)!=prompt: die("Could not construct exact prompt.")
+    idle()
+    r=api("/completion",{"prompt":tokens,"n_predict":64,"ignore_eos":True,"cache_prompt":False,"temperature":0},timeout=600)
+    t=r.get("timings",{})
+    if t.get("cache_n")!=0 or t.get("prompt_n")!=prompt or t.get("predicted_n")!=64: die("Incomplete/cached benchmark; no record saved.")
+    for k in ("prompt_ms","predicted_ms","prompt_per_second","predicted_per_second"):
+        if not isinstance(t.get(k),(int,float)) or not math.isfinite(t[k]) or t[k]<=0: die("Invalid benchmark timing.")
+    # Verify the actual model identity independently of its repository label.
+    try:
+        props=api("/props")
+        path=props.get("model_path") or props.get("default_generation_settings",{}).get("model_path")
+    except (OSError,ValueError,AttributeError): path=None
+    prior=None
+    record=dict(timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),build=build_tag(),
+                model=cfg["model"],model_path=path,params=cfg["params"],prompt_n=prompt,generated_n=64,timings=t,gpu=hw())
+    # Only compare a concrete resolved file; no fabricated or unknown-model baseline.
+    no_links(HISTORY)
+    identity=verified_model_identity(path)
+    if identity: record["sha256"]=identity
+    if HISTORY.exists() and HISTORY.stat().st_size>10*1024**2: die("Benchmark history too large; archive it first.")
+    if record.get("sha256") and HISTORY.exists():
+        for line in reversed(HISTORY.read_text().splitlines()):
+            try: prev=json.loads(line)
+            except ValueError: continue
+            if all(prev.get(k)==record.get(k) for k in ("sha256","model","params","prompt_n","generated_n")):
+                prior=prev;break
+    with HISTORY.open("a") as f: f.write(json.dumps(record)+"\n")
+    print(f"========== MX150 CUDA PERFORMANCE TEST ==========\nBuild: {record['build']}\nModel: {record['model']}\nPrompt: {prompt} tokens | {t['prompt_per_second']:.2f} t/s | {t['prompt_ms']/1000:.2f} s\nGeneration: 64 tokens | {t['predicted_per_second']:.2f} t/s | {t['predicted_ms']/1000:.2f} s\nTotal inference: {(t['prompt_ms']+t['predicted_ms'])/1000:.2f} s")
+    if prior:
+        print(f"Previous matching build: {prior['build']}")
+        for label,key in (("Prompt","prompt_per_second"),("Generation","predicted_per_second")):
+            base=prior["timings"].get(key,0)
+            if isinstance(base,(int,float)) and base>0: print(f"{label} change: {(t[key]/base-1)*100:+.2f}%")
+    else: print("No verified matching prior test.")
+    for card in record["gpu"]:
+        print("--- GPU status (after test) ---")
+        for k,v in card.items(): print(f"{k.replace('_',' ').capitalize():<24}: {v}")
+
+
+def parser():
+    p=argparse.ArgumentParser(prog="llama-mx150-manager",
+        description="Dedicated MX150 CUDA 12.8 manager. Existing tested /opt and systemd configuration preserved.",
+        epilog="Example: llama-mx150-manager --set-params gpu_layers=15 context=16384 threads=4 batch_threads=8 batch=512 ubatch=256. All destructive removal requires confirmation.")
+    group=p.add_mutually_exclusive_group(required=True)
+    commands={"install":"Install/adopt existing setup","uninstall":"Confirm removal of package and manager files",
+       "check":"Check official matching CUDA 12.8 update","update":"Install compatible build with rollback",
+       "self-update":"Verify and refresh manager and legacy helper scripts","rollback":"Undo last successful managed configuration/build change",
+       "start":"Start service without changing autostart","stop":"Stop service without changing autostart",
+       "restart":"Restart idle service","enable":"Enable autostart only","disable":"Disable autostart only",
+       "status":"Show model, service, runtime and GPU status","test":"Actual benchmark and automatic matching comparison",
+       "get-params":"Display current validated parameters","reset-params":"Restore tested MX150 parameter defaults",
+       "logs":"Show recent service journal","version":"Show manager and llama.cpp build/runtime versions"}
+    for name,helptext in commands.items():
+        names=["--"+name]+(["--apply"] if name=="update" else [])
+        group.add_argument(*names,action="store_true",help=helptext)
+    group.add_argument("--set-model",nargs="?",const="",help="Switch model; no value opens a simple menu")
+    group.add_argument("--set-params",nargs="+",metavar="KEY=VALUE",help="Validated parameters: "+", ".join(DEFAULTS))
+    p.add_argument("--dry-run",action="store_true",help="Preview without downloads, writes or service changes")
+    return p
+
+
+def main(argv=None):
+    args=list(sys.argv[1:] if argv is None else argv) or ["--help"]
+    a=parser().parse_args(args)
+    if a.dry_run:
+        print("Dry run (no changes):", " ".join(args));return 0
+    if a.version:
+        print("llama-mx150-manager",VERSION,"| CUDA runtime family 12.8")
+        if (ROOT/"llama-server").exists(): print("llama.cpp",build_tag())
+        return 0
+    guard(require_gpu=not (a.uninstall or a.self_update or a.status or a.get_params or a.logs or a.stop or a.disable))
+    if a.status: status();return 0
+    if a.get_params:
+        _,cfg=unit_state()
+        for k,v in cfg["params"].items(): print(f"{k:<20}: {v}")
+        return 0
+    if a.logs: unit_state();run("journalctl","--user","-u",UNIT,"-n","60","--no-pager",capture=False);return 0
+    if a.check: probe();run("bash",helper_file("llama-cuda-update.sh"),"--check",capture=False);return 0
+    with lock():
+        if a.install: install()
+        elif a.self_update: self_update()
+        elif a.update: update()
+        elif a.uninstall:
+            unit_state(allow_missing=True)
+            run("bash",helper_file("llama-cuda-update.sh"),"--uninstall",capture=False)
+        else:
+            with lock(legacy=True):
+                if a.rollback: rollback()
+                elif a.test: test()
+                elif a.start: pending_start()
+                elif a.stop: unit_state();sysctl("stop",UNIT)
+                elif a.restart:
+                    unit_state();idle()
+                    if active(): sysctl("stop",UNIT)
+                    pending_start()
+                elif a.enable: unit_state();sysctl("enable",UNIT)
+                elif a.disable: unit_state();sysctl("disable",UNIT)
+                elif a.set_model is not None or a.set_params or a.reset_params:
+                    raw,cfg=unit_state();params=DEFAULTS.copy() if a.reset_params else cfg["params"].copy()
+                    model=choose_model(a.set_model) if a.set_model is not None else cfg["model"]
+                    for kv in a.set_params or []:
+                        k,sep,v=kv.partition("=")
+                        if not sep or k not in DEFAULTS: die("Unknown parameter: "+k)
+                        params[k]=int(v) if k in NUMBERS else v
+                    apply_unit(render_unit(raw,model,params,cfg["alias"]))
+    return 0
+
+
+if __name__=="__main__":
+    try: sys.exit(main())
+    except (Error,OSError,ValueError,KeyError,TypeError,EOFError,KeyboardInterrupt) as e:
+        print("Error:",e,file=sys.stderr);sys.exit(1)

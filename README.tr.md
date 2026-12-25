@@ -1,8 +1,8 @@
-# NVIDIA MX150 için llama.cpp CUDA Servis Yöneticisi
+# llama.cpp MX150 Yöneticisi
 
-[English](README.md) | **Türkçe** · **Geliştirme · donanımda test edildi**
+[English](README.md) | **Türkçe** · **Yönetici v0.1.0 · ön sürüm adayı · orijinal CUDA kurulumu donanımda test edildi**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Tests](https://github.com/UZMCO/llama-cpp-cuda-mx150/actions/workflows/tests.yml/badge.svg)](https://github.com/UZMCO/llama-cpp-cuda-mx150/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Tests](https://github.com/uzmcoco-git/llama-cpp-cuda-mx150/actions/workflows/tests.yml/badge.svg)](https://github.com/uzmcoco-git/llama-cpp-cuda-mx150/actions/workflows/tests.yml)
 
 [Değişiklikler](CHANGELOG.md) · [Katkı](CONTRIBUTING.md) · [Güvenlik](SECURITY.md) · [Test sonuçları](TEST_RESULTS.md)
 
@@ -10,8 +10,9 @@
 
 Bu proje Fedora 45 üzerinde doğrulanmış MX150 2 GB CUDA kurulumunu yeniden oluşturmak için hazırlanmıştır. NVIDIA 580.196.07 sürücüsüyle CUDA 12.8.2 runtime kullanır. CUDA 13 Toolkit, Pascal 6.1 için uygun derleme hedefi değildir.
 
+- `llama-mx150-manager`: MX150 için yeni sade komut; mevcut kurulum koruma, model ve ayar yönetimi, servis ve test. Yeni yönetici simülasyon testlerinden geçti; gerçek donanım testi bekliyor.
 - `install.sh`: Sistemi kontrol eder, yoksa doğrulanmış b13710 CUDA 12.8 paketini indirir, servis dosyasını ve güncelleme aracını kurar; onayla tam kaldırma yapabilir.
-- `llama-server.service`: Türkçe açıklamalı, tek dosyada toplanmış systemd kullanıcı servisi.
+- `llama-server.service`: İngilizce açıklamalı, tek dosyada toplanmış systemd kullanıcı servisi.
 - `llama-cuda-update.sh`: Kurulumdan sonra `~/.local/bin/llama-cuda-update` adıyla kullanılacak kontrol, güncelleme, test ve yardım aracı.
 - `README.tr.md`: Bu belge; ölçümler ve kurtarma adımları.
 
@@ -32,33 +33,31 @@ Bu paket yalnızca llama.cpp CUDA sunucusunu, kullanıcı servisini ve güncelle
 Repo klasöründe, Fedora terminalinde:
 
 ```bash
-chmod +x install.sh llama-cuda-update.sh
-./install.sh --check
-./install.sh --install
+python3 ./llama-mx150-manager --install
+export PATH="$HOME/.local/bin:$PATH"
+llama-mx150-manager --status
 ```
 
-Mevcut bir çalışan CUDA kurulumunda ikili dosyalar korunur. Servis dosyası farklı ise değiştirmeden önce onay istenir ve önceki dosya `~/.local/share/llama-cpp-backups` altına yedeklenir. Mevcut etkin override dosyaları varsa kurulum durur; bunları incelemelisin. İlk model yüklenirken sağlık kontrolü hemen başarılı olmayabilir.
+Mevcut doğrulanmış MX150 kurulumunda yalnızca yönetici ve eski yardımcı komutlar kurulur/güncellenir; servis, model, parametreler, CUDA derlemesi ve otomatik başlatma ayarı değiştirilmez. Özel servis override dosyaları varsa yönetici üzerine yazmaz. İlk kurulumda eski kurucu doğrulanmış b13710 paketini kurar. `./install.sh` ve `llama-cuda-update` kullanımda kalır.
 
 ## Komutlar
 
-```bash
-~/.local/bin/llama-cuda-update --help
-~/.local/bin/llama-cuda-update --check
-~/.local/bin/llama-cuda-update --apply
-~/.local/bin/llama-cuda-update --test
-~/.local/bin/llama-cuda-update --self-update
-```
+| Komut | İşlev |
+|---|---|
+| `--install`, `--uninstall` | Kurulum/mevcut kurulumu koruyarak geçiş, onaylı kaldırma. |
+| `--check`, `--update` | En yeni uygun resmi CUDA 12.8 paketinin kontrolü/güncellemesi. `--apply` takma addır. Güncellemeden önce servis açık ve boşta olmalı. |
+| `--self-update` | Sabit Git commitinden yönetici ve yardımcıları güncelle; blob SHA ve sözdizimi kontrolü, yeni kodu çalıştırma yok. |
+| `--rollback` | Son yönetilen model/parametre ayarına veya saklanan CUDA derlemesine dönüş. |
+| `--start`, `--stop`, `--restart` | Servisi şimdi başlat/durdur/boşta yeniden başlat; otomatik başlatma değişmez. |
+| `--enable`, `--disable` | Otomatik başlatmayı aç/kapat; mevcut servis durumunu değiştirmez. |
+| `--status` | Model, servis, build, runtime, VRAM, sıcaklık ve API sağlığı. |
+| `--set-model [MODEL]` | Menü veya `OWNER/REPO:QUANT` ile seçim; mevcut API takma adı korunur. |
+| `--get-params`, `--set-params KEY=VALUE ...`, `--reset-params` | Parametreleri gör/değiştir veya test edilen varsayılanlara dön. |
+| `--test` | Gerçek üretim ölçümü ve doğrulanmış eşleşen eski testle otomatik karşılaştırma. |
+| `--logs`, `--version`, `--help` | Kayıtlar, sürüm, yardım. |
+| `--dry-run` | Dosya değişikliği, indirme veya servis işlemi yapmadan önizleme. |
 
-- `--check`: Yalnızca yeni uyumlu sürüm var mı kontrol eder. Varsayılan komuttur.
-- `--apply`: Resmi numaralı b... yayınları (GitHub'da pre-release olarak işaretlenebilir) arasından CUDA 12.8 x64 ve aynı sürüm runtime paketi olan en yeni yayını seçer. Yeni ikilileri ayrı dizinde doğrular, model boşta ise kısa süreli yalnızca llama-server'ı yeniden başlatır. Sağlık/yanıt başarısız olursa önceki sürüme geri döner.
-- `--test`: Çalışan sunucu üzerinde 4096 giriş ve 64 çıkış tokenı, temperature 0 ve prompt cache kapalı olarak ölçüm yapar. Prompt/üretim hızı, süreler ve test sonrası VRAM/sıcaklığı gösterir.
-- `--self-update`: Yalnızca `~/.local/bin/llama-cuda-update` dosyasını bu deponun `main` dalındaki sürümden yeniler. GitHub Contents API metadata’sını ve Git blob SHA’sını doğrular, `bash -n` çalıştırır ve dosyayı atomik olarak değiştirir. İndirilen kodu çalıştırmaz; CUDA, model veya servise dokunmaz. Başarısız olursa yüklü dosya korunur.
-- `--uninstall`: Onaylı tam kaldırma (kaldırma bölümü).
-- `--help`: Detaylı açıklamalar ve örnekler.
-
-Komut satırı mesajları ve performans raporu İngilizcedir. Rapor etiketleri `Prompt speed`, `Generation speed`, `GPU temperature`, `VRAM used` ve `VRAM free` biçimindedir.
-
-Yeni sürüm başarılıysa eski sürüm yedeği için `Remove this backup? [y/N]:` sorulur. Varsayılan Hayır. Yalnızca açık onay ile belirtilen yedek silinir.
+PATH'te yoksa `~/.local/bin/llama-mx150-manager` kullan. Eski `llama-cuda-update` komutu korunur; aynı anda işlem yapma. Yönetici güncellemesinde eski CUDA paketi geri dönüş için saklanır. Eski komutla güncelleme/test sonrası eski paketleri silmeden önce onay istenir.
 
 ## Yapılandırma
 
@@ -69,7 +68,22 @@ Yeni sürüm başarılıysa eski sürüm yedeği için `Remove this backup? [y/N
 - Model: unsloth/Qwen3.5-4B-GGUF:Q4_K_M; API alias: qwen3.5-4b.
 - API: 127.0.0.1:8080; dış ağa açılmaz.
 
+```bash
+llama-mx150-manager --get-params
+llama-mx150-manager --set-params gpu_layers=15 context=16384 threads=4 batch_threads=8 batch=512 ubatch=256
+llama-mx150-manager --reset-params
+llama-mx150-manager --set-model
+```
+
+Desteklenen ayarlar: `gpu_layers`, `threads`, `batch_threads`, `context`, `batch`, `ubatch`, `flash_attn`, `cache_k`, `cache_v`, `reasoning`, `kv_offload`. Bağlam 2 GB hedef donanım için en fazla 32K. Aktif ve boşta serviste gerçek üretim ve sağlık testi yapılır; hata olursa eski servis dosyası geri yüklenir. Durdurulan servis durdurulmuş kalır ve sonraki başlatmada doğrulanır. Model değişiminde aynı ayarların VRAM'e sığması garantisi yoktur. Model llama.cpp'nin Hugging Face önbelleği üzerinden indirilir; istemci takma adı değişmez.
+
+Yönetici: `~/.local/bin/llama-mx150-manager`; geçmiş, geri dönüş ve yardımcı dosyalar: `~/.local/share/llama-mx150-manager/`. Mevcut `/opt/llama.cpp-cuda` ve `llama-server.service` korunur.
+
 ## Performans
+
+`llama-mx150-manager --test` komutunu boşta çalıştır. 4096 girişe kadar (bağlam küçükse azaltılır) ve 64 çıkış tokenı ölçülür. Aynı doğrulanmış GGUF SHA-256, model, ayarlar ve token sayılarıyla gerçek eski ölçüm karşılaştırılır; upstream build farklı olabilir. İlk testte veya doğrulanmış eşleşme yoksa referans gösterilmez.
+
+**Orijinal MX150 kurulumu üzerinde gerçek ölçümler:**
 
 | llama-bench b13683 | CUDA | Vulkan |
 |---|---:|---:|
@@ -104,25 +118,21 @@ Başka bir bilgisayardan erişim gerekiyorsa sunucuyu dış ağa açmak yerine y
 ## Sorun giderme
 
 ```bash
-systemctl --user is-enabled llama-server.service
-systemctl --user is-active llama-server.service
-systemctl --user show llama-server.service -p ExecStart -p Environment --no-pager
-curl -sS http://127.0.0.1:8080/health
-watch -n 1 nvidia-smi
-journalctl --user -u llama-server.service -n 50 --no-pager
+llama-mx150-manager --status
+llama-mx150-manager --logs
+llama-mx150-manager --rollback
 ```
 
-`loginctl show-user "$USER" -p Linger` ile kullanıcı oturumu olmadan otomatik başlama durumunu kontrol et. Gerekliyse kullanıcı kendi tercihiyle `loginctl enable-linger "$USER"` çalıştırabilir.
+`--enable`/`--disable` otomatik başlangıcı; `--start`/`--stop` mevcut çalışma durumunu yönetir. Oturum olmadan çalışmasını istiyorsan kendi tercihinle lingering aç. Özel systemd override dosyaları varsa yönetici değişiklik yapmaz. Eski doğrudan güncelleyici yedeği sildiyse ikili dosya geri dönüşü mümkün olmaz.
 
 ## Kaldırma
 
 ```bash
-./install.sh --uninstall
-# Alternatif olarak kurulu güncelleme aracından:
-# llama-cuda-update --uninstall
+llama-mx150-manager --uninstall --dry-run
+llama-mx150-manager --uninstall
 ```
 
-Sadece kaldırma için kullan. Silinecek yolları gösterir, `Proceed with full removal? [y/N]:` istemiyle onay ister. Varsayılan Hayır. Reddetme çıktısı `Removal cancelled. No files were deleted.` şeklindedir. Başka bir servis dosyasını değiştirme isteminde de `[y/N]` kullanılır. Eski `e`, `E`, `evet` ve `EVET` onay yanıtları kabul edilmeye devam eder. Onaylanırsa yalnızca bu paketin kullanıcı servisini durdurur ve otomatik başlatmayı kapatır, `/opt/llama.cpp-cuda` ile zaman damgalı eski/başarısız derlemelerini, güncelleme komutunu, bu paketin oluşturduğu zaman damgalı yedekleri ve varsayılan Hugging Face Qwen3.5-4B-GGUF model önbelleğini siler. Yedek klasöründeki diğer dosyalar ve `llama-server.service.d` altındaki özel ayarlar korunur. Aynı modeli başka bir uygulama kullanıyorsa yeniden indirmek gerekebilir. Başka modellerin önbelleği, NVIDIA sürücüsü ve diğer uygulamalar korunur. Model meşgulse veya servis kimliği doğrulanamazsa kaldırma işlemi durur. Özel model önbelleği konumları kullanıldıysa bunlar ayrıca kontrol edilmelidir. İndirilen kurulum arşivi ve açılmış kaynak klasörü otomatik silinmez.
+Silinecek yollar gösterilir ve açık onay istenir; varsayılan Hayır. Yönetilen servis, CUDA derlemeleri, zaman damgalı paket yedekleri, iki yönetici/güncelleyici komutu, yönetici dosyaları ve varsayılan Qwen3.5-4B Hugging Face önbelleği kaldırılır. Başka modeller, özel override dosyaları, sürücüler ve uygulamalar korunur. Varsayılan modeli başka uygulama kullanıyorsa yeniden indirmek gerekebilir. Eski `./install.sh --uninstall` ve `llama-cuda-update --uninstall` komutları da yönetici dosyalarını kaldırır.
 
 ## Testler
 
@@ -134,6 +144,8 @@ bash -n llama-cuda-update.sh
 python3 tests/test-uninstall.py
 python3 tests/test-regressions.py
 python3 tests/test-self-update.py
+python3 -m unittest discover -s tests -p 'test_mx150_manager.py' -v
+python3 -m py_compile llama-mx150-manager
 ```
 
 [TESTING.md](TESTING.md) ve [TEST_RESULTS.md](TEST_RESULTS.md) dosyalarına bak. Otomatik testler gerçek CUDA donanımı kullanmaz.
@@ -146,7 +158,8 @@ python3 tests/test-self-update.py
 
 Paketin kurulum komutları ve güncelleme/test akışı simülasyonda kontrol edilmiştir. CUDA ve servis performansı yukarıdaki gerçek Fedora ortamına aittir; yeni paketle sıfırdan kurulumun fiziksel GPU üzerinde doğrulanması kullanıcıya kalır.
 
-- [Apple Silicon sürümü](https://github.com/UZMCO/llama-cpp-macos-service)
+- [Genel Linux Yöneticisi (birden fazla GPU ve Vulkan)](https://github.com/uzmcoco-git/llama-cpp-linux-manager)
+- [Apple Silicon Yöneticisi](https://github.com/uzmcoco-git/llama-cpp-macos-manager)
 
 ## Lisans
 

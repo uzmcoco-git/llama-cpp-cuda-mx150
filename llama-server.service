@@ -1,26 +1,26 @@
 [Unit]
-# Yerel yapay zeka sunucusu
-Description=Qwen3.5-4B CUDA AI Server
+# Local AI server
+Description=MX150 CUDA AI Server
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
 
-# CUDA 12.8 çalışma kütüphaneleri
+# CUDA 12.8 runtime libraries
 Environment="LD_LIBRARY_PATH=/opt/llama.cpp-cuda"
 
-# Qwen3.5 4B, Q4_K_M; API model adı qwen3.5-4b
-# GPU: MX150 üzerinde 15 katman
-# CPU: 4 üretim thread'i, 8 prompt işleme thread'i
-# Context: 32.768 token
-# Batch: 512 mantıksal, 256 fiziksel çalışma grubu
-# Parallel: Tek eşzamanlı model oturumu
-# Vision: Kapalı, VRAM tasarrufu
-# Flash Attention: Açık; KV cache Q8, GPU offload açık
-# API: Yalnızca localhost, port 8080
-# Jinja: Modelin sohbet şablonu ve araç çağrıları
-# Reasoning: Kapalı
+# Factory model: Qwen3.5 4B Q4_K_M; API alias qwen3.5-4b
+# GPU: 15 layers offloaded to the MX150
+# CPU: 4 generation threads, 8 prompt-processing threads
+# Context: 32,768 tokens
+# Batch: 512 logical, 256 physical
+# Parallel: one model slot
+# Vision disabled to save VRAM
+# Flash Attention enabled; Q8 KV cache, GPU offload enabled
+# API: loopback only, port 8080
+# Jinja chat templates
+# Reasoning disabled
 ExecStart=/opt/llama.cpp-cuda/llama-server \
     -hf unsloth/Qwen3.5-4B-GGUF:Q4_K_M \
     --alias qwen3.5-4b \
@@ -37,13 +37,13 @@ ExecStart=/opt/llama.cpp-cuda/llama-server \
     --jinja \
     --reasoning off
 
-# Hata durumunda 10 saniye sonra yeniden başlat
+# Restart on failure after 10 seconds
 Restart=on-failure
 RestartSec=10
 
-# Diğer masaüstü işlemlerine CPU önceliği bırak
+# Lower service CPU scheduling priority
 Nice=5
 
 [Install]
-# Kullanıcı oturumu başladığında otomatik çalıştır
+# Start at user login when enabled
 WantedBy=default.target

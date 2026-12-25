@@ -16,6 +16,16 @@ Single-machine observations, not guarantees. Full fresh-install testing on other
 
 ## Automated — 2026-12-25
 
-Bash syntax checks and all three isolated test scripts passed after isolating the regression test's XDG runtime directory. No GPU or real service was used for these automated tests. See [CI](https://github.com/UZMCO/llama-cpp-cuda-mx150/actions) for ongoing runs.
+Bash syntax checks and all three isolated test scripts passed after isolating the regression test's XDG runtime directory. No GPU or real service was used for these automated tests. See [CI](https://github.com/uzmcoco-git/llama-cpp-cuda-mx150/actions) for ongoing runs.
 
 Türkçe: Donanım ölçümleri gerçek ASUS X510 sistemine aittir. Otomatik testler simülasyondur.
+
+## MX150 manager v0.1.0 candidate — 2026-12-25
+
+- 30 new isolated manager tests passed: factory defaults, dedicated MX150 hardware gate, install/adoption preserving existing service, parameters, stopped-state preservation, model change, failure recovery, settings/build rollback, independent startup/enable state, port/override safeguards, benchmark comparison, integrity-checked self-update and dry run.
+- All three original mock test scripts passed again, including uninstall paths for the new manager.
+- Python compilation and CLI dry run passed.
+- Actual `systemd-analyze --user verify` passed for the factory and a customized service using temporary paths/runtime directory.
+- No actual MX150 is available in this development environment. Real model inference, service lifecycle, self-update from public repository, and rollback on the MX150 are pending. The historical hardware timings above belong to the original tested setup, not this candidate.
+
+Türkçe: Yeni yönetici 30 otomatik testten ve eski üç test dosyasından başarıyla geçti. Gerçek MX150 üzerinde yeni yönetici henüz denenmedi.
