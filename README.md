@@ -49,7 +49,7 @@ If the command is not on your PATH, use ~/.local/bin/llama-cuda-update.
 |---|---|
 | --check | Find the newest official release with matched Linux x64 CUDA 12.8 executable and runtime archives. |
 | --apply | Stage the new build, check dependencies and GPU recognition, restart the idle model service, verify a real response, and roll back on failure. |
-| --test | Benchmark 4,096 input and 64 generated tokens with prompt caching disabled; report rates, durations, reference difference and formatted GPU status. |
+| --test | Benchmark 4,096 input and 64 generated tokens with prompt caching disabled; report rates, durations and formatted GPU status. |
 | --self-update | Safely update only `~/.local/bin/llama-cuda-update` from this repository's `main` branch. Verify GitHub Contents metadata and Git blob SHA, run `bash -n`, then atomically replace the installed file. |
 | --uninstall | List package files and require confirmation before removing them and the default Qwen3.5-4B cache. |
 | --help | Display usage information. |

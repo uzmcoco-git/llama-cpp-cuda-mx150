@@ -286,8 +286,8 @@ COMMANDS
   --test
     Benchmark without stopping the running server.
     4096 input / 64 generated tokens, temperature=0, prompt cache disabled.
-    Show prompt and generation durations and rates, total time, percentage
-    difference from the b13683 reference, and post-test GPU status.
+    Show prompt and generation durations and rates, total time, and
+    post-test GPU status.
     Does not offer backup cleanup if the test is incomplete or fails.
 
   --self-update
@@ -377,9 +377,6 @@ print(f"Generated tokens    : {t['predicted_n']}")
 print(f"Generation duration : {t['predicted_ms']/1000:.2f} sec")
 print(f"Generation speed    : {t['predicted_per_second']:.2f} tok/s")
 print(f"Total duration      : {(t['prompt_ms']+t['predicted_ms'])/1000:.2f} sec")
-print('--- b13683 reference (same service settings) ---')
-print(f"Prompt difference   : {(t['prompt_per_second']/105.604-1)*100:+.2f}%")
-print(f"Generation diff.    : {(t['predicted_per_second']/7.3255-1)*100:+.2f}%")
 print('--- GPU status (after test) ---')
 BENCH
     nvidia-smi --query-gpu=name,temperature.gpu,memory.used,memory.free,utilization.gpu --format=csv,noheader,nounits |

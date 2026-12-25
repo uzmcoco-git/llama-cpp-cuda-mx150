@@ -57,7 +57,7 @@ Sadece kaldırma için kullan. Silinecek yolları gösterir, `Proceed with full 
 
 - `--check`: Yalnızca yeni uyumlu sürüm var mı kontrol eder. Varsayılan komuttur.
 - `--apply`: Resmi numaralı b... yayınları (GitHub'da pre-release olarak işaretlenebilir) arasından CUDA 12.8 x64 ve aynı sürüm runtime paketi olan en yeni yayını seçer. Yeni ikilileri ayrı dizinde doğrular, model boşta ise kısa süreli yalnızca llama-server'ı yeniden başlatır. Sağlık/yanıt başarısız olursa önceki sürüme geri döner.
-- `--test`: Çalışan sunucu üzerinde 4096 giriş ve 64 çıkış tokenı, temperature 0 ve prompt cache kapalı olarak ölçüm yapar. Prompt/üretim hızı, süreler ve test sonrası VRAM/sıcaklığı gösterir. Eski b13683 referansına göre yüzde farkını verir (servis ayarları aynı kaldığında anlamlıdır).
+- `--test`: Çalışan sunucu üzerinde 4096 giriş ve 64 çıkış tokenı, temperature 0 ve prompt cache kapalı olarak ölçüm yapar. Prompt/üretim hızı, süreler ve test sonrası VRAM/sıcaklığı gösterir.
 - `--self-update`: Yalnızca `~/.local/bin/llama-cuda-update` dosyasını bu deponun `main` dalındaki sürümden yeniler. GitHub Contents API metadata’sını ve Git blob SHA’sını doğrular, `bash -n` çalıştırır ve dosyayı atomik olarak değiştirir. İndirilen kodu çalıştırmaz; CUDA, model veya servise dokunmaz. Başarısız olursa yüklü dosya korunur.
 - `--uninstall`: Onaylı tam kaldırma (yukarıdaki bölüm).
 - `--help`: Detaylı açıklamalar ve örnekler.
