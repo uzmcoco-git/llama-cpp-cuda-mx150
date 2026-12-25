@@ -130,6 +130,7 @@ def test_updater_requires_and_verifies_archive_digests():
             env = dict(
                 os.environ,
                 HOME=str(base / "home"),
+                XDG_RUNTIME_DIR=str(base),
                 PATH=f"{bindir}:{os.environ['PATH']}",
                 RELEASE_JSON=str(release_file),
                 CURL_LOG=str(curl_log),
@@ -145,7 +146,8 @@ def test_updater_requires_and_verifies_archive_digests():
                 assert not curl_log.exists() or "download" not in curl_log.read_text()
             else:
                 expected_downloads = 1 if fail_checksum_number == 1 else 2
-                assert curl_log.read_text().count("download") == expected_downloads
+                assert curl_log.exists(), result.stdout + result.stderr
+                assert curl_log.read_text().count("download") == expected_downloads, result.stdout + result.stderr
                 assert int(checksum_count.read_text()) == fail_checksum_number
             assert not tar_log.exists()
             assert not systemctl_log.exists()
