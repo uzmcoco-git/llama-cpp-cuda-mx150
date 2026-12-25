@@ -22,7 +22,7 @@ import tempfile
 import time
 import urllib.request
 
-VERSION = "0.1.0"
+VERSION = "0.3.0"
 HOME = Path.home()
 ROOT = Path("/opt/llama.cpp-cuda")
 UNIT = "llama-server.service"
@@ -601,25 +601,64 @@ def test():
         for k,v in card.items(): print(f"{k.replace('_',' ').capitalize():<24}: {v}")
 
 
+COMMAND_GROUPS = {
+    "Installation": {
+        "install": "Install/adopt existing setup",
+        "uninstall": "Confirm removal of package and manager files"},
+    "Service": {
+        "start": "Start service without changing autostart",
+        "stop": "Stop service without changing autostart",
+        "restart": "Restart idle service",
+        "enable": "Enable autostart only",
+        "disable": "Disable autostart only",
+        "status": "Show model, service, runtime and GPU status"},
+    "Models": {
+        "set-model": "Switch model; no value opens a simple menu"},
+    "Parameters and configuration": {
+        "get-params": "Display current validated parameters",
+        "set-params": "Validated parameters: "+", ".join(DEFAULTS),
+        "reset-params": "Restore tested MX150 parameter defaults"},
+    "Maintenance and diagnostics": {
+        "check": "Check official matching CUDA 12.8 update",
+        "update": "Install compatible build with rollback",
+        "self-update": "Verify and refresh manager and legacy helper scripts",
+        "rollback": "Undo last successful managed configuration/build change",
+        "test": "Actual benchmark and automatic matching comparison",
+        "logs": "Show recent service journal",
+        "version": "Show manager and llama.cpp build/runtime versions"},
+}
+
+
+class ManagerParser(argparse.ArgumentParser):
+    def parse_args(self, args=None, namespace=None):
+        parsed=super().parse_args(args,namespace)
+        # Help groups are presentation groups; enforce one command across them.
+        selected=sum(getattr(parsed,name.replace("-","_")) is not None
+                     if name in ("set-model","set-params") else
+                     bool(getattr(parsed,name.replace("-","_")))
+                     for commands in COMMAND_GROUPS.values() for name in commands)
+        if selected!=1:
+            self.error("exactly one command is required")
+        return parsed
+
+
 def parser():
-    p=argparse.ArgumentParser(prog="llama-mx150-manager",
+    p=ManagerParser(prog="llama-mx150-manager",add_help=False,
+        usage="%(prog)s COMMAND [arguments] [--dry-run]",
         description="Dedicated MX150 CUDA 12.8 manager. Existing tested /opt and systemd configuration preserved.",
         epilog="Example: llama-mx150-manager --set-params gpu_layers=15 context=16384 threads=4 batch_threads=8 batch=512 ubatch=256. All destructive removal requires confirmation.")
-    group=p.add_mutually_exclusive_group(required=True)
-    commands={"install":"Install/adopt existing setup","uninstall":"Confirm removal of package and manager files",
-       "check":"Check official matching CUDA 12.8 update","update":"Install compatible build with rollback",
-       "self-update":"Verify and refresh manager and legacy helper scripts","rollback":"Undo last successful managed configuration/build change",
-       "start":"Start service without changing autostart","stop":"Stop service without changing autostart",
-       "restart":"Restart idle service","enable":"Enable autostart only","disable":"Disable autostart only",
-       "status":"Show model, service, runtime and GPU status","test":"Actual benchmark and automatic matching comparison",
-       "get-params":"Display current validated parameters","reset-params":"Restore tested MX150 parameter defaults",
-       "logs":"Show recent service journal","version":"Show manager and llama.cpp build/runtime versions"}
-    for name,helptext in commands.items():
-        names=["--"+name]+(["--apply"] if name=="update" else [])
-        group.add_argument(*names,action="store_true",help=helptext)
-    group.add_argument("--set-model",nargs="?",const="",help="Switch model; no value opens a simple menu")
-    group.add_argument("--set-params",nargs="+",metavar="KEY=VALUE",help="Validated parameters: "+", ".join(DEFAULTS))
-    p.add_argument("--dry-run",action="store_true",help="Preview without downloads, writes or service changes")
+    for heading,commands in COMMAND_GROUPS.items():
+        group=p.add_argument_group(heading)
+        for name,helptext in commands.items():
+            if name=="set-model":
+                group.add_argument("--set-model",nargs="?",const="",metavar="MODEL",help=helptext)
+            elif name=="set-params":
+                group.add_argument("--set-params",nargs="+",metavar="KEY=VALUE",help=helptext)
+            else:
+                group.add_argument("--"+name,action="store_true",help=helptext)
+    options=p.add_argument_group("Options")
+    options.add_argument("-h","--help",action="help",help="Show this help message and exit")
+    options.add_argument("--dry-run",action="store_true",help="Preview without downloads, writes or service changes")
     return p
 
 

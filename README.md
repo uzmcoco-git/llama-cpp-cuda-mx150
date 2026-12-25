@@ -1,6 +1,6 @@
 # llama.cpp MX150 Manager
 
-**English** | [Türkçe](README.tr.md) · **Manager v0.1.0 · pre-release candidate · original CUDA setup hardware-tested**
+**English** | [Türkçe](README.tr.md) · **Manager v0.3.0 · pre-release candidate · original CUDA setup hardware-tested**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Tests](https://github.com/uzmcoco-git/llama-cpp-cuda-mx150/actions/workflows/tests.yml/badge.svg)](https://github.com/uzmcoco-git/llama-cpp-cuda-mx150/actions/workflows/tests.yml)
 
@@ -39,20 +39,23 @@ For an existing verified MX150 installation, this installs the manager and refre
 
 ## Commands
 
-| Command | Purpose |
-|---|---|
-| `--install`, `--uninstall` | Install/adopt setup or remove it after explicit confirmation. |
-| `--check`, `--update` | Check or stage the newest matched official CUDA 12.8 build. `--apply` is an alias. Start service first; busy service is preserved. |
-| `--self-update` | Update manager and helper scripts from a pinned repository commit; check blob SHA and syntax without executing downloaded code. |
-| `--rollback` | Restore the previous managed parameter/model change or retained CUDA build. |
-| `--start`, `--stop`, `--restart` | Current service state only; does not change automatic login startup. Restart requires idle service. |
-| `--enable`, `--disable` | Enable/disable automatic startup only; does not start/stop immediately. |
-| `--status` | Model, alias, runtime/build, API health, service/autostart, GPU temperature and VRAM. |
-| `--set-model [MODEL]` | Interactive menu or explicit public `OWNER/REPO:QUANT`. Existing client alias is retained. |
-| `--get-params`, `--set-params KEY=VALUE ...`, `--reset-params` | Read/change parameters or restore tested MX150 defaults without changing model. |
-| `--test` | Uncached real benchmark; automatic comparison with a verified matching previous test. |
-| `--logs`, `--version`, `--help` | Journal, manager/build/runtime versions and help. |
-| `--dry-run` | Preview an operation without downloads, file writes or service changes. |
+| Category | Command | Purpose |
+|---|---|---|
+| Installation | `--install`, `--uninstall` | Install/adopt setup or remove it after explicit confirmation. |
+| Service | `--start`, `--stop`, `--restart` | Current service state only; does not change automatic login startup. Restart requires idle service. |
+| Service | `--enable`, `--disable` | Enable/disable automatic startup only; does not start/stop immediately. |
+| Service | `--status` | Model, alias, runtime/build, API health, service/autostart, GPU temperature and VRAM. |
+| Models | `--set-model [MODEL]` | Interactive menu or explicit public `OWNER/REPO:QUANT`. Existing client alias is retained. |
+| Parameters and configuration | `--get-params`, `--set-params KEY=VALUE ...`, `--reset-params` | Read/change parameters or restore tested MX150 defaults without changing model. |
+| Maintenance and diagnostics | `--check`, `--update` | Check or stage the newest matched official CUDA 12.8 build. Start service first; busy service is preserved. |
+| Maintenance and diagnostics | `--self-update` | Update manager and helper scripts from a pinned repository commit; check blob SHA and syntax without executing downloaded code. |
+| Maintenance and diagnostics | `--rollback` | Restore the previous managed parameter/model change or retained CUDA build. |
+| Maintenance and diagnostics | `--test` | Uncached real benchmark; automatic comparison with a verified matching previous test. |
+| Maintenance and diagnostics | `--logs`, `--version` | Journal and manager/build/runtime versions. |
+| Options | `--help`, `--dry-run` | Grouped command reference; preview an operation without downloads, file writes or service changes. |
+
+Run exactly one command at a time. Since v0.3.0, the manager accepts only `--update` for updates; its duplicate `--apply` alias was removed. The separate legacy updater's internal interface is unchanged. No service, model, parameter or benchmark behavior has changed.
+
 
 If the command is not on your PATH use `~/.local/bin/llama-mx150-manager`. The legacy updater remains available; avoid simultaneous operations. Manager-driven updates keep the previous build for rollback. Direct legacy updates/tests retain their existing confirmation-based backup cleanup behavior.
 
@@ -157,7 +160,7 @@ python3 -m unittest discover -s tests -p 'test_mx150_manager.py' -v
 python3 -m py_compile llama-mx150-manager
 ~~~
 
-The 30 new manager tests and three legacy test scripts use temporary files and fake systemd/download commands. They cover cancellation, foreign services, busy inference, successful and repeated removal, unchanged service rollback, rejection of missing or invalid archive digests before downloads, and updater self-update success and failure cases. They do not change the host system. A real CUDA GPU is required to validate inference performance.
+The 33 manager tests and three legacy test scripts use temporary files and fake systemd/download commands. They cover cancellation, foreign services, busy inference, successful and repeated removal, unchanged service rollback, rejection of missing or invalid archive digests before downloads, and updater self-update success and failure cases. They do not change the host system. A real CUDA GPU is required to validate inference performance.
 
 See [TESTING.md](TESTING.md) and [TEST_RESULTS.md](TEST_RESULTS.md).
 

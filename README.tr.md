@@ -1,6 +1,6 @@
 # llama.cpp MX150 Yöneticisi
 
-[English](README.md) | **Türkçe** · **Yönetici v0.1.0 · ön sürüm adayı · orijinal CUDA kurulumu donanımda test edildi**
+[English](README.md) | **Türkçe** · **Yönetici v0.3.0 · ön sürüm adayı · orijinal CUDA kurulumu donanımda test edildi**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Tests](https://github.com/uzmcoco-git/llama-cpp-cuda-mx150/actions/workflows/tests.yml/badge.svg)](https://github.com/uzmcoco-git/llama-cpp-cuda-mx150/actions/workflows/tests.yml)
 
@@ -42,20 +42,23 @@ Mevcut doğrulanmış MX150 kurulumunda yalnızca yönetici ve eski yardımcı k
 
 ## Komutlar
 
-| Komut | İşlev |
-|---|---|
-| `--install`, `--uninstall` | Kurulum/mevcut kurulumu koruyarak geçiş, onaylı kaldırma. |
-| `--check`, `--update` | En yeni uygun resmi CUDA 12.8 paketinin kontrolü/güncellemesi. `--apply` takma addır. Güncellemeden önce servis açık ve boşta olmalı. |
-| `--self-update` | Sabit Git commitinden yönetici ve yardımcıları güncelle; blob SHA ve sözdizimi kontrolü, yeni kodu çalıştırma yok. |
-| `--rollback` | Son yönetilen model/parametre ayarına veya saklanan CUDA derlemesine dönüş. |
-| `--start`, `--stop`, `--restart` | Servisi şimdi başlat/durdur/boşta yeniden başlat; otomatik başlatma değişmez. |
-| `--enable`, `--disable` | Otomatik başlatmayı aç/kapat; mevcut servis durumunu değiştirmez. |
-| `--status` | Model, servis, build, runtime, VRAM, sıcaklık ve API sağlığı. |
-| `--set-model [MODEL]` | Menü veya `OWNER/REPO:QUANT` ile seçim; mevcut API takma adı korunur. |
-| `--get-params`, `--set-params KEY=VALUE ...`, `--reset-params` | Parametreleri gör/değiştir veya test edilen varsayılanlara dön. |
-| `--test` | Gerçek üretim ölçümü ve doğrulanmış eşleşen eski testle otomatik karşılaştırma. |
-| `--logs`, `--version`, `--help` | Kayıtlar, sürüm, yardım. |
-| `--dry-run` | Dosya değişikliği, indirme veya servis işlemi yapmadan önizleme. |
+| Kategori | Komut | İşlev |
+|---|---|---|
+| Kurulum | `--install`, `--uninstall` | Kurulum/mevcut kurulumu koruyarak geçiş, onaylı kaldırma. |
+| Servis | `--start`, `--stop`, `--restart` | Servisi şimdi başlat/durdur/boşta yeniden başlat; otomatik başlatma değişmez. |
+| Servis | `--enable`, `--disable` | Otomatik başlatmayı aç/kapat; mevcut servis durumunu değiştirmez. |
+| Servis | `--status` | Model, servis, build, runtime, VRAM, sıcaklık ve API sağlığı. |
+| Modeller | `--set-model [MODEL]` | Menü veya `OWNER/REPO:QUANT` ile seçim; mevcut API takma adı korunur. |
+| Parametreler ve yapılandırma | `--get-params`, `--set-params KEY=VALUE ...`, `--reset-params` | Parametreleri gör/değiştir veya test edilen varsayılanlara dön. |
+| Bakım ve tanılama | `--check`, `--update` | En yeni uygun resmi CUDA 12.8 paketinin kontrolü/güncellemesi. Güncellemeden önce servis açık ve boşta olmalı. |
+| Bakım ve tanılama | `--self-update` | Sabit Git commitinden yönetici ve yardımcıları güncelle; blob SHA ve sözdizimi kontrolü, yeni kodu çalıştırma yok. |
+| Bakım ve tanılama | `--rollback` | Son yönetilen model/parametre ayarına veya saklanan CUDA derlemesine dönüş. |
+| Bakım ve tanılama | `--test` | Gerçek üretim ölçümü ve doğrulanmış eşleşen eski testle otomatik karşılaştırma. |
+| Bakım ve tanılama | `--logs`, `--version` | Kayıtlar ve sürüm. |
+| Seçenekler | `--help`, `--dry-run` | Gruplanmış yardım; dosya değişikliği, indirme veya servis işlemi yapmadan önizleme. |
+
+Her çalıştırmada yalnızca tek bir komut kullan. v0.3.0 itibarıyla güncelleme için yalnızca `--update` kullanılabilir; yöneticinin yinelenen `--apply` seçeneği kaldırıldı. Ayrı eski güncelleyicinin iç arayüzü değişmedi. Servis, model, parametre ve performans testi davranışı aynen korundu.
+
 
 PATH'te yoksa `~/.local/bin/llama-mx150-manager` kullan. Eski `llama-cuda-update` komutu korunur; aynı anda işlem yapma. Yönetici güncellemesinde eski CUDA paketi geri dönüş için saklanır. Eski komutla güncelleme/test sonrası eski paketleri silmeden önce onay istenir.
 
