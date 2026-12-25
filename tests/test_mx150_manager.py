@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -61,6 +62,42 @@ class UnitTests(unittest.TestCase):
     def test_dry_run_works_without_hardware(self):
         with patch.object(m,"guard",side_effect=AssertionError("must not inspect GPU")):
             with contextlib.redirect_stdout(io.StringIO()): self.assertEqual(m.main(["--install","--dry-run"]),0)
+
+    def test_grouped_help_and_concise_usage(self):
+        result=subprocess.run([sys.executable,str(PROJECT/"llama-mx150-manager"),"--help"],
+                              capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("usage: llama-mx150-manager COMMAND [arguments] [--dry-run]",result.stdout)
+        for heading in ("Installation","Service","Models","Parameters and configuration",
+                        "Maintenance and diagnostics","Options"):
+            self.assertIn(heading+":",result.stdout)
+        self.assertNotIn("--apply",result.stdout)
+        for option in ("--install","--update","--test","--set-params","--set-model","--status"):
+            self.assertIn(option,result.stdout)
+
+    def test_removed_commands_are_rejected_by_cli(self):
+        for option in ("--compare","--apply","--list-models","--set-context","--idle-timeout","--disk-usage"):
+            with self.subTest(option=option):
+                result=subprocess.run([sys.executable,str(PROJECT/"llama-mx150-manager"),option,"--dry-run"],
+                                      capture_output=True,text=True)
+                self.assertEqual(result.returncode,2)
+                self.assertIn("unrecognized arguments",result.stderr)
+                self.assertNotIn("Dry run",result.stdout)
+
+    def test_exactly_one_command_across_groups(self):
+        for args in (["--dry-run"],["--install","--status","--dry-run"],
+                     ["--set-model","--update","--dry-run"],
+                     ["--set-params","context=8192","--test","--dry-run"]):
+            with self.subTest(args=args):
+                result=subprocess.run([sys.executable,str(PROJECT/"llama-mx150-manager"),*args],
+                                      capture_output=True,text=True)
+                self.assertEqual(result.returncode,2)
+                self.assertIn("exactly one command",result.stderr)
+        for args in (["--set-model"],["--set-params","context=8192"],["--update"]):
+            result=subprocess.run([sys.executable,str(PROJECT/"llama-mx150-manager"),*args,"--dry-run"],
+                                  capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertIn("Dry run (no changes)",result.stdout)
 
     def test_source_integrity(self):
         data=(PROJECT/"llama-mx150-manager").read_bytes()
